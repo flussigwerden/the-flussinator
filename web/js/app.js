@@ -71,16 +71,119 @@ function bootErrorMessage(error) {
     ${icon("alert", 26)}
     <h2>Control room unavailable</h2>
     <p>${esc(error.message || "THE FLUSSINATOR couldn't load the dashboard.")}</p>
-    <p>Check that the local server is running, then try again.</p>
+    <p>Check that the host PC is online and the scheduled task is running, then try again.</p>
     <button class="btn primary" type="button" data-action="retry-boot">${icon("refresh", 14)} Retry</button>
   </div>`;
+}
+
+function loginMarkup(errorMessage = "", configured = true) {
+  if (!configured) {
+    return `<div class="login-shell">
+      <div class="login-card">
+        <div class="login-brand">
+          <span class="brand-mark">${brandMarkSvg(44)}</span>
+          <div><strong>THE FLUSSINATOR.</strong><span>Control room</span></div>
+        </div>
+        <h2>Workspace password not configured</h2>
+        <p class="login-copy">Add <code class="code-inline">WORKSPACE_PASSWORD</code> to <code class="code-inline">.env</code> on the host machine, restart the scheduled task, then reload this page.</p>
+        <button class="btn primary" type="button" data-action="retry-boot">${icon("refresh", 14)} Retry</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="login-shell">
+    <form class="login-card" id="login-form" autocomplete="off">
+      <div class="login-brand">
+        <span class="brand-mark">${brandMarkSvg(44)}</span>
+        <div><strong>THE FLUSSINATOR.</strong><span>Private control room</span></div>
+      </div>
+      <h2>Password required</h2>
+      <p class="login-copy">This workspace can change the live bot and run Discord actions. Enter the case-sensitive workspace password to continue.</p>
+      <label class="login-field">
+        <span>Workspace password</span>
+        <input class="input" type="password" name="password" id="workspace-password" autocomplete="current-password" required autofocus spellcheck="false" />
+      </label>
+      <p class="login-error" id="login-error" role="alert" ${errorMessage ? "" : "hidden"}>${esc(errorMessage)}</p>
+      <button class="btn primary login-submit" type="submit" id="login-submit">${icon("lock", 14)} Unlock workspace</button>
+      <p class="login-footnote">Sessions are issued server-side and expire after 12 hours. The password is never included in this page.</p>
+    </form>
+  </div>`;
+}
+
+function brandMarkSvg(size = 44) {
+  return `<svg class="brand-mark" width="${size}" height="${size}" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+    <rect width="64" height="64" rx="18" fill="url(#login-mark)"></rect>
+    <path d="M16 43 32 13l16 30-8.7-4.8L32 50l-7.3-11.8L16 43Z" fill="#0A1117"></path>
+    <circle cx="32" cy="31" r="2.6" fill="#C8F56A"></circle>
+    <defs><linearGradient id="login-mark" x1="10" y1="6" x2="54" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#DBFF8C"></stop><stop offset="1" stop-color="#A9E443"></stop>
+    </linearGradient></defs>
+  </svg>`;
+}
+
+function showLogin(errorMessage = "", configured = true) {
+  if (socket) {
+    socket.close();
+    socket = null;
+  }
+  state.data = null;
+  const shell = document.getElementById("app-shell");
+  if (shell) shell.classList.add("is-login");
+  const sidebar = document.getElementById("sidebar");
+  const topbar = document.getElementById("topbar");
+  if (sidebar) sidebar.innerHTML = "";
+  if (topbar) topbar.innerHTML = "";
+  const view = document.getElementById("view");
+  if (view) view.innerHTML = loginMarkup(errorMessage, configured);
+  document.title = "Sign in · THE FLUSSINATOR";
+  const input = document.getElementById("workspace-password");
+  if (input) input.focus();
+}
+
+async function submitLogin(form) {
+  const input = form.querySelector("#workspace-password");
+  const errorBox = form.querySelector("#login-error");
+  const button = form.querySelector("#login-submit");
+  const password = input?.value || "";
+  if (errorBox) {
+    errorBox.hidden = true;
+    errorBox.textContent = "";
+  }
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Checking…";
+  }
+  try {
+    await api.login(password);
+    if (input) input.value = "";
+    await boot();
+  } catch (error) {
+    if (input) input.select();
+    if (errorBox) {
+      errorBox.textContent = error.message || "Incorrect password.";
+      errorBox.hidden = false;
+    }
+    if (button) {
+      button.disabled = false;
+      button.innerHTML = `${icon("lock", 14)} Unlock workspace`;
+    }
+  }
 }
 
 async function boot() {
   const view = document.getElementById("view");
   if (view) view.innerHTML = bootSplash();
-
+  const shell = document.getElementById("app-shell");
   try {
+    const auth = await api.authStatus();
+    if (!auth.configured) {
+      showLogin("", false);
+      return;
+    }
+    if (!auth.authenticated) {
+      showLogin();
+      return;
+    }
+    if (shell) shell.classList.remove("is-login");
     const data = await api.bootstrap();
     state.data = data;
     if (!state.studio) initStudio();
@@ -89,6 +192,10 @@ async function boot() {
     renderAll();
     startSocket();
   } catch (error) {
+    if (error.status === 401) {
+      showLogin();
+      return;
+    }
     if (view) view.innerHTML = bootErrorMessage(error);
   }
 }
@@ -166,7 +273,10 @@ function renderView() {
       onChange: (key) => handleFieldChange(route.page, key),
     });
     if (route.page === "embeds") bindStudio(page);
-    if (route.page === "ai_chat") loadAiMemory();
+    if (route.page === "ai_chat") {
+      loadAiMemory();
+      loadAiCorpus();
+    }
   }
 }
 
@@ -191,6 +301,51 @@ async function loadAiMemory() {
   } catch (error) {
     if (badge) badge.textContent = "Memory stats unavailable";
     if (notesBox) notesBox.innerHTML = `<span class="tiny-chip">${icon("lock", 11)} ${esc(error.message)}</span>`;
+  }
+}
+
+async function loadAiCorpus() {
+  const card = document.querySelector("[data-ai-corpus-card]");
+  if (!card) return;
+  const badge = card.querySelector("[data-ai-corpus-badge]");
+  const summary = card.querySelector("[data-ai-corpus-summary]");
+  const channelsBox = card.querySelector("[data-ai-corpus-channels]");
+  const buttons = card.querySelectorAll("[data-action='post-generated-message'], [data-action='wipe-ai-corpus']");
+  try {
+    const result = await api.runAction("ai-corpus-stats", {});
+    const count = Number(result.count) || 0;
+    const optouts = Number(result.optouts) || 0;
+    const enabled = Boolean(state.data?.modules?.ai_chat?.enabled);
+    const reading = Boolean(state.data?.modules?.ai_chat?.read_messages);
+    if (badge) badge.textContent = `${count} learned line${count === 1 ? "" : "s"}`;
+    if (summary) {
+      const auto = result.auto_generate_enabled
+        ? `auto-generation on (${result.auto_generate_randomize ? "randomized" : "fixed"} ~${result.auto_generate_interval} messages, ${result.auto_generate_backend})`
+        : "auto-generation off";
+      summary.innerHTML = `
+        <span class="info-chip">${icon("eye", 11)} reading ${reading ? "on" : "off"}</span>
+        <span class="info-chip">${icon("clock", 11)} ${esc(String(result.retention_days || 30))}-day retention</span>
+        <span class="info-chip">${icon("shield", 11)} ${optouts} opted out</span>
+        <span class="info-chip">${icon("sparkles", 11)} ${esc(auto)}</span>`;
+    }
+    if (channelsBox) {
+      const channels = result.channels || [];
+      const configured = result.read_channels || [];
+      channelsBox.innerHTML = configured.length
+        ? configured
+            .map((name) => {
+              const entry = channels.find((item) => `#${item.name}` === name);
+              return `<span class="tiny-chip">${icon("hash", 10)} ${esc(name)} · ${entry ? `${Number(entry.messages) || 0} stored` : "no messages yet"}</span>`;
+            })
+            .join("")
+        : `<span class="tiny-chip">${icon("lock", 10)} No channels opted in yet</span>`;
+    }
+    buttons.forEach((button) => {
+      button.disabled = !enabled || !reading || count === 0;
+    });
+  } catch (error) {
+    if (badge) badge.textContent = "Learned corpus unavailable";
+    if (summary) summary.innerHTML = `<span class="tiny-chip">${icon("lock", 11)} ${esc(error.message)}</span>`;
   }
 }
 
@@ -312,6 +467,7 @@ async function flushSave() {
     if (!pendingModule) applyModuleResult(moduleId, result.module);
     if (result.audit) addAudit(result.audit);
     updateSave("saved", "All changes saved");
+    if (moduleId === "ai_chat" && state.route.page === "ai_chat") loadAiCorpus();
   } catch (error) {
     updateSave("error", "Couldn't save");
     toast("Couldn't save settings", error.message, { tone: "error" });
@@ -367,6 +523,8 @@ const ACTION_LABELS = {
   "post-ticket-panel": "Support panel",
   "test-ai-chat": "AI test reply",
   "purge-ai-memory": "Memory cleared",
+  "wipe-ai-corpus": "Learned messages wiped",
+  "post-generated-message": "Learned message posted",
 };
 
 async function runAction(action, payload = {}, button = null) {
@@ -374,6 +532,10 @@ async function runAction(action, payload = {}, button = null) {
   setLoading(button, true);
   try {
     const result = await api.runAction(action, payload);
+    if (result.ok === false) {
+      toast("Action failed", result.message || "THE FLUSSINATOR couldn't complete that action.", { tone: "error" });
+      return;
+    }
     if (result.activity) addActivity(result.activity);
     if (action === "sync-commands" && Number.isFinite(Number(result.count))) {
       state.data.bot.commands = Number(result.count);
@@ -437,6 +599,7 @@ function updateModuleSwitches(moduleId) {
 }
 
 function updateModuleChrome(moduleId) {
+  if (!state.data) return;
   if (!moduleId || state.route.page !== moduleId) {
     updateWelcomeAction();
     return;
@@ -459,6 +622,7 @@ function updateModuleChrome(moduleId) {
 }
 
 function updateWelcomeAction() {
+  if (!state.data) return;
   document.querySelectorAll('[data-action="test-welcome"]').forEach((button) => {
     button.disabled = !state.data.modules.welcome?.enabled;
   });
@@ -769,22 +933,23 @@ function openProfileModal() {
   const body = `
     <div class="modal-status">
       <span class="guild-avatar">${esc(data.user.initials)}</span>
-      <div><strong>${esc(data.user.name)}</strong><span>${esc(data.user.role)} · local session</span></div>
+      <div><strong>${esc(data.user.name)}</strong><span>${esc(data.user.role)} · authenticated session</span></div>
       <span class="status-pill">Owner</span>
     </div>
     <dl class="info-rows">
       <div class="info-row"><dt>Workspace</dt><dd>${esc(data.guild.name)}</dd></div>
       <div class="info-row"><dt>THE FLUSSINATOR</dt><dd>v${esc(data.brand.version)}</dd></div>
       <div class="info-row"><dt>Mode</dt><dd>${data.bot.mode === "live" ? "Live Discord" : "Demo workspace"}</dd></div>
-      <div class="info-row"><dt>Data directory</dt><dd>data/config.json</dd></div>
+      <div class="info-row"><dt>Session</dt><dd>Server-side cookie · expires after 12 hours</dd></div>
     </dl>
-    <div class="modal-note">${icon("lock", 14)}<span>Version 1 has no sign-in. The server binds to <code>127.0.0.1</code> so the dashboard stays on this machine. Add authentication before exposing it to a network.</span></div>`;
+    <div class="modal-note">${icon("lock", 14)}<span>This workspace is gated by the server-side password in <code>WORKSPACE_PASSWORD</code>. The password never reaches the browser, and signing out revokes this session immediately.</span></div>`;
 
   openModal({
     title: "Your profile",
-    subtitle: "Local ownership of this THE FLUSSINATOR workspace.",
+    subtitle: "Authenticated ownership of this THE FLUSSINATOR workspace.",
     body,
-    footer: `<button class="btn primary" type="button" data-modal-dismiss>Close</button>`,
+    footer: `<button class="btn ghost" type="button" data-modal-dismiss>Close</button>
+      <button class="btn danger" type="button" data-action="logout">${icon("power", 13)} Sign out</button>`,
   });
 }
 
@@ -846,6 +1011,31 @@ async function handleAction(element) {
       }
       break;
     }
+    case "post-generated-message": {
+      await runAction("post-generated-message", { mode: element.dataset.mode || "message" }, element);
+      await loadAiCorpus();
+      break;
+    }
+    case "wipe-ai-corpus": {
+      const confirmed = await confirmDialog({
+        title: "Wipe learned messages?",
+        message: "Every stored message used for Markov generation is deleted. Replies and long-term memory notes are not touched.",
+        confirmLabel: "Wipe corpus",
+        tone: "danger",
+      });
+      if (confirmed) {
+        await runAction("wipe-ai-corpus", {}, element);
+        await loadAiCorpus();
+      }
+      break;
+    }
+    case "refresh-ai-corpus":
+      await loadAiCorpus();
+      await loadAiMemory();
+      break;
+    case "logout":
+      await logoutWorkspace(element);
+      break;
     case "run-preview": {
       const previewAction = element.dataset.previewAction;
       const payload = previewAction === "send-test-embed" ? { ...state.studio } : {};
@@ -908,7 +1098,32 @@ function closeNav() {
   document.body.classList.remove("nav-open");
 }
 
+async function logoutWorkspace(button) {
+  setLoading(button, true);
+  try {
+    await api.logout();
+  } catch (error) {
+    /* clearing the local view is still the right move */
+  }
+  pendingModule = null;
+  window.clearTimeout(saveTimer);
+  const modalRoot = document.getElementById("modal-root");
+  if (modalRoot) modalRoot.innerHTML = "";
+  showLogin("Signed out. Enter the workspace password to return.");
+}
+
 function bindGlobal() {
+  document.addEventListener("submit", (event) => {
+    const form = event.target.closest?.("#login-form");
+    if (!form) return;
+    event.preventDefault();
+    submitLogin(form);
+  });
+
+  window.addEventListener("flussinator:unauthorized", () => {
+    if (state.data) showLogin("Your session expired. Sign in again.");
+  });
+
   document.addEventListener("click", (event) => {
     if (!event.target.closest?.(".multi")) {
       document.querySelectorAll(".multi.open").forEach((multi) => multi.classList.remove("open"));

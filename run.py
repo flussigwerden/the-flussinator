@@ -4,8 +4,10 @@
     python run.py --no-bot       # dashboard only, always demo mode
     python run.py --port 8100    # pick another port
 
-The dashboard is a local tool: it binds to 127.0.0.1 by default and has no
-authentication in v1. Do not expose it to the public internet.
+The control room binds to 127.0.0.1 by default and requires the case-sensitive
+WORKSPACE_PASSWORD from .env for every API call, action and WebSocket session.
+Expose it remotely only through a TLS tunnel or reverse proxy; the password is
+checked server-side and is never shipped to the browser.
 """
 from __future__ import annotations
 

@@ -58,22 +58,24 @@
             Moderation, engagement, support and a resident AI with a real personality — all in one private deployment.
           </p>
           <div class="btn-row">
-            <a class="button button-primary" href="features.html">
-              Explore the modules
+            <a class="button button-primary is-offline" data-workspace-link href="#" aria-disabled="true" tabindex="-1">
+              <span data-workspace-link-label>Checking control room…</span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
             </a>
+            <a class="button button-ghost" href="features.html">Explore the modules</a>
             <a class="button button-ghost" href="privacy.html">How privacy works</a>
           </div>
+          <p class="status-note" data-workspace-status-note>Checking whether the host PC and bot workspace are online…</p>
           <div class="hero-meta">
-            <span class="badge badge-live">Online 24/7</span>
-            <span class="badge">No login wall</span>
+            <span class="badge" data-workspace-status>Checking status…</span>
+            <span class="badge">Password-gated workspace</span>
             <span class="badge">Single-owner build</span>
           </div>
           <div class="hero-stats" aria-label="At a glance">
             <div class="stat"><span class="stat-value">12</span><span class="stat-label">Modules</span></div>
             <div class="stat"><span class="stat-value">24</span><span class="stat-label">Slash commands</span></div>
             <div class="stat"><span class="stat-value">1</span><span class="stat-label">Resident AI</span></div>
-            <div class="stat"><span class="stat-value">0</span><span class="stat-label">Accounts</span></div>
+            <div class="stat"><span class="stat-value">1</span><span class="stat-label">Password gate</span></div>
           </div>
         </div>
 
@@ -305,7 +307,7 @@
             <h2>Quiet where it matters.</h2>
           </div>
           <p>
-            The bot is private and single-owner. There is no account system or login wall on this overview site, and the live control room stays on your host.
+            The bot is private and single-owner. This overview site is static with no accounts, while the live control room is password-gated and reachable only through an encrypted tunnel while the host PC is online.
           </p>
         </div>
         <div class="privacy-grid">
@@ -333,8 +335,8 @@
         <div class="cta reveal">
           <div>
             <p class="kicker">Private by default</p>
-            <h2>Built for one server. Ready around the clock.</h2>
-            <p>Automatic restart, self-hosted control and a static overview site that can live on GitHub Pages without exposing the live dashboard.</p>
+            <h2>Built for one server. Running whenever the PC is.</h2>
+            <p>Automatic restart, self-hosted control and a password-gated tunnel to the real workspace. The status tag above checks the live workspace and flips to Offline if it stops responding.</p>
           </div>
           <div class="btn-row">
             <a class="button button-primary" href="commands.html">Browse commands</a>

@@ -83,4 +83,134 @@
   document.querySelectorAll("[data-year]").forEach((node) => {
     node.textContent = String(new Date().getFullYear());
   });
+
+  /* ---------------------------------------------- live workspace status */
+  const WORKSPACE_STATUS_URL =
+    "https://gist.githubusercontent.com/flussigwerden/844fd9ed8f634ac9660be315e878f07f/raw/status.json";
+  const HEARTBEAT_MAX_AGE_MS = 3 * 60 * 1000;
+  const statusBadges = document.querySelectorAll("[data-workspace-status]");
+  const workspaceLinks = document.querySelectorAll("[data-workspace-link]");
+  const statusNotes = document.querySelectorAll("[data-workspace-status-note]");
+
+  async function fetchJsonWithTimeout(url, timeoutMs) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetch(url, {
+        cache: "no-store",
+        credentials: "omit",
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await response.json();
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  function safeWorkspaceUrl(value) {
+    if (typeof value !== "string" || !value) return null;
+    try {
+      const url = new URL(value);
+      if (url.protocol !== "https:") return null;
+      if (!url.hostname.endsWith(".trycloudflare.com")) return null;
+      return url.origin;
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function applyWorkspaceStatus(state, label, note, workspaceUrl = null) {
+    const online = state === "online";
+    statusBadges.forEach((badge) => {
+      badge.textContent = label;
+      badge.classList.toggle("badge-live", online);
+      badge.classList.toggle("badge-offline", state === "offline");
+    });
+    statusNotes.forEach((node) => {
+      node.textContent = note;
+      node.dataset.state = state;
+    });
+    workspaceLinks.forEach((link) => {
+      const labelNode = link.querySelector("[data-workspace-link-label]");
+      if (online && workspaceUrl) {
+        link.href = workspaceUrl;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.classList.remove("is-offline");
+        link.removeAttribute("aria-disabled");
+        link.removeAttribute("tabindex");
+        if (labelNode) labelNode.textContent = "Open the control room";
+      } else {
+        link.href = "#";
+        link.removeAttribute("target");
+        link.classList.add("is-offline");
+        link.setAttribute("aria-disabled", "true");
+        link.setAttribute("tabindex", "-1");
+        if (labelNode) labelNode.textContent = state === "offline" ? "Control room offline" : "Checking control room…";
+      }
+    });
+  }
+
+  let statusCheckInFlight = false;
+  async function refreshWorkspaceStatus() {
+    if (statusCheckInFlight) return;
+    if (!statusBadges.length && !workspaceLinks.length && !statusNotes.length) return;
+    statusCheckInFlight = true;
+    try {
+      const heartbeat = await fetchJsonWithTimeout(
+        `${WORKSPACE_STATUS_URL}?cb=${Date.now()}`,
+        7000
+      );
+      const workspaceUrl = safeWorkspaceUrl(heartbeat.workspace_url);
+      const updatedAt = Date.parse(heartbeat.updated_at || "");
+      const age = Date.now() - updatedAt;
+      const fresh = Number.isFinite(updatedAt) && age >= -120000 && age <= HEARTBEAT_MAX_AGE_MS;
+      if (!workspaceUrl || !fresh) {
+        applyWorkspaceStatus(
+          "offline",
+          "Offline",
+          "The workspace heartbeat is stale, so the host PC looks offline right now. This page checks again automatically."
+        );
+        return;
+      }
+      const health = await fetchJsonWithTimeout(`${workspaceUrl}/api/health?cb=${Date.now()}`, 8000);
+      const online =
+        Boolean(health) &&
+        health.status === "ok" &&
+        health.mode === "live" &&
+        health.connected === true &&
+        !health.connection_error;
+      if (online) {
+        applyWorkspaceStatus(
+          "online",
+          "Online",
+          "The control room is online. Open it and sign in with the workspace password.",
+          workspaceUrl
+        );
+      } else {
+        applyWorkspaceStatus(
+          "offline",
+          "Offline",
+          "The host is reachable but the Discord bot workspace is not healthy right now. This page checks again automatically."
+        );
+      }
+    } catch (error) {
+      applyWorkspaceStatus(
+        "offline",
+        "Offline",
+        "The control room did not answer, so the host PC or bot looks offline right now. This page checks again automatically."
+      );
+    } finally {
+      statusCheckInFlight = false;
+    }
+  }
+
+  if (statusBadges.length || workspaceLinks.length || statusNotes.length) {
+    refreshWorkspaceStatus();
+    window.setInterval(refreshWorkspaceStatus, 20000);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) refreshWorkspaceStatus();
+    });
+  }
 })();

@@ -176,4 +176,39 @@ class BotRuntime:
                 return {"ok": True, "count": 0, "users": 0, "notes": []}
             return await cog.memory_stats(guild)  # type: ignore[attr-defined]
 
+        if action == "ai-corpus-stats":
+            cog = bot.get_cog("AIChat")
+            if cog is None:
+                return {"ok": True, "count": 0, "channels": [], "optouts": 0}
+            return await cog.corpus_stats(guild)  # type: ignore[attr-defined]
+
+        if action == "wipe-ai-corpus":
+            cog = bot.get_cog("AIChat")
+            if cog is None:
+                return {"ok": False, "message": "The AI Chat cog is not loaded."}
+            ok, message = await cog.wipe_all_corpus(guild)  # type: ignore[attr-defined]
+            return {"ok": ok, "message": message}
+
+        if action == "post-generated-message":
+            cog = bot.get_cog("AIChat")
+            if cog is None:
+                return {"ok": False, "message": "The AI Chat cog is not loaded."}
+            channel = None
+            raw_channel = payload.get("channel_id")
+            if raw_channel is not None and str(raw_channel).strip().isdigit():
+                candidate = guild.get_channel(int(raw_channel))
+                if isinstance(candidate, discord.TextChannel):
+                    channel = candidate
+            mode = str(payload.get("mode") or "message").lower()
+            if mode not in {"message", "dialogue", "butthurts"}:
+                mode = "message"
+            try:
+                lines = int(payload.get("lines") or 4)
+            except (TypeError, ValueError):
+                lines = 4
+            ok, message = await cog.generate_and_post(  # type: ignore[attr-defined]
+                guild, channel=channel, mode=mode, lines=lines
+            )
+            return {"ok": ok, "message": message}
+
         return {"ok": False, "message": f"Unknown action: {action}"}

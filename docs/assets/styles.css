@@ -488,6 +488,42 @@ h4 {
   box-shadow: 0 0 10px var(--accent);
 }
 
+.badge-offline {
+  border-color: rgba(251, 113, 133, 0.28);
+  color: #fb7185;
+  background: rgba(251, 113, 133, 0.08);
+}
+
+.badge-offline::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #fb7185;
+  box-shadow: 0 0 10px rgba(251, 113, 133, 0.6);
+}
+
+.button.is-offline {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.status-note {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.status-note[data-state="online"] {
+  color: var(--accent);
+}
+
+.status-note[data-state="offline"] {
+  color: #fb7185;
+}
+
 .panel {
   border: 1px solid var(--border);
   border-radius: var(--radius);

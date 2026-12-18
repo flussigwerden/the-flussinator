@@ -45,11 +45,12 @@
     <section class="page-hero">
       <div class="wrap">
         <div class="breadcrumb"><a href="index.html">Overview</a><span>/</span>Privacy</div>
-        <p class="kicker">Private deployment · no accounts</p>
+        <p class="kicker">Private deployment · password-gated workspace</p>
         <h1>Quiet where it matters.</h1>
         <p class="lede">
-          THE FLUSSINATOR is built for a single private server. It does not run a login system,
-          it does not sell data, and it keeps the smallest amount of conversation state needed to be useful.
+          THE FLUSSINATOR is built for a single private server. The live control room sits behind a
+          server-side workspace password and is never exposed without one, it does not sell data, and it
+          keeps the smallest amount of conversation state needed to be useful.
         </p>
       </div>
     </section>
@@ -112,11 +113,29 @@
           that provider's own terms; use a local model if you want all generation to stay on your machine.
         </p>
 
-        <h2>This overview site</h2>
+        <h2>Opt-in learned reading</h2>
         <p>
-          This website is a static overview hosted from GitHub. It has no login, collects no accounts
-          and does not connect to the live bot. The live control room stays on its own host and is
-          never exposed through this site. The bot itself is private to its server.
+          Learned message generation is opt-in per channel and off by default. When enabled, opted-in
+          channel messages are stored in SQLite only to build local Markov models (regular messages,
+          member dialogues and b*tthurts). Stored messages expire automatically after 30 days by default.
+          Links, commands and anything on the filter list can be skipped; generated output strips mentions
+          and links. Members can run <code>/ignore-me</code> to opt out and immediately delete their
+          learned lines, and staff can wipe the corpus by channel, message ID or text pattern.
+        </p>
+        <p>
+          Channel locks always win: a locked channel is not read for learning and receives no replies or
+          auto-generated messages.
+        </p>
+
+        <h2>This overview site and the live workspace</h2>
+        <p>
+          This website is a static overview hosted from GitHub Pages. It has no accounts and collects
+          nothing. The live control room is a separate FastAPI app on the owner's PC, reached through an
+          encrypted Cloudflare quick tunnel while the PC is online. The workspace requires the case-sensitive
+          password stored in <code>WORKSPACE_PASSWORD</code> on the host; the password is never shipped to
+          the browser. Sessions are server-side, HttpOnly cookies that expire after 12 hours, and the public
+          status tag only shows Online when the workspace answers its health check and the Discord bot is
+          actually connected.
         </p>
 
         <h2>Safety rules the AI always follows</h2>

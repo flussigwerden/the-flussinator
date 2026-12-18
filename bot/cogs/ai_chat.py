@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
 import re
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
 from typing import Any
 
 import discord
@@ -29,6 +30,15 @@ from core.ai import (
     provider_config,
 )
 from core.behavior import BehaviorTracker, ChatDecision, Observation, reply_token_budget
+from core.i18n import translate
+from core.markov import (
+    GenerationError,
+    generate_butthurts,
+    generate_dialogue,
+    generate_message,
+    normalize_message,
+    sanitize_generated,
+)
 
 log = logging.getLogger("flussinator.ai_chat")
 
@@ -37,8 +47,15 @@ HISTORY_PREFIX_RE = re.compile(
     r"^\s*(?:the\s+flussinator|flussinator|assistant|ai)\s*[.:]\s*", re.IGNORECASE
 )
 SKIP_RE = re.compile(r"^[\[(]?skip[\])]?\.?$", re.IGNORECASE)
+LINK_DETECT_RE = re.compile(r"https?://|www\.|discord\.(?:gg|com/invite)/", re.IGNORECASE)
+MENTION_DETECT_RE = re.compile(r"<@[!&]?\d+>")
 FLUSH_INTERVAL = 30.0
 BEHAVIOR_RETENTION_DAYS = 30
+CORPUS_PURGE_INTERVAL = 3600.0
+GENERATION_MIN_GAP_SECONDS = 45.0
+GENERATION_WINDOW_SECONDS = 3600.0
+GENERATION_MIN_CORPUS = 3
+DIALOGUE_MAX_LINES = 8
 
 
 class AIChat(commands.Cog):
@@ -61,12 +78,46 @@ class AIChat(commands.Cog):
         self._loaded_guilds: set[int] = set()
         self._behavior_purged: set[int] = set()
         self._flush_task: asyncio.Task[None] | None = None
+        # Learned-corpus cadence (RAM only; text lives in SQLite with retention).
+        self._rng = random.Random()
+        self._clock = time.monotonic
+        self._generation_counts: dict[int, int] = defaultdict(int)
+        self._generation_thresholds: dict[int, int] = {}
+        self._generation_sent: dict[int, deque[float]] = defaultdict(deque)
+        self._last_generation: dict[int, float] = {}
+        self._last_corpus_purge: dict[int, float] = {}
+        self._menu_registered = False
+        self._ctx_wipe_menu = app_commands.ContextMenu(
+            name="Wipe from FLUSSINATOR",
+            callback=self._ctx_wipe_message,
+        )
+        self._ctx_ignore_menu = app_commands.ContextMenu(
+            name="FLUSSINATOR: ignore me",
+            callback=self._ctx_ignore_me,
+        )
 
     async def cog_load(self) -> None:
         if self._flush_task is None or self._flush_task.done():
             self._flush_task = asyncio.create_task(self._flush_loop(), name="flussinator-ai-flush")
+        try:
+            tree = getattr(self.bot, "tree", None)
+            if tree is not None and not self._menu_registered:
+                tree.add_command(self._ctx_wipe_menu)
+                tree.add_command(self._ctx_ignore_menu)
+                self._menu_registered = True
+        except Exception:  # noqa: BLE001 - menus are optional sugar
+            log.debug("Could not register AI context menus", exc_info=True)
 
     async def cog_unload(self) -> None:
+        if self._menu_registered:
+            try:
+                tree = getattr(self.bot, "tree", None)
+                if tree is not None:
+                    tree.remove_command(self._ctx_wipe_menu.name, type=discord.AppCommandType.message)
+                    tree.remove_command(self._ctx_ignore_menu.name, type=discord.AppCommandType.user)
+            except Exception:  # noqa: BLE001
+                log.debug("Could not remove AI context menus", exc_info=True)
+            self._menu_registered = False
         if self._flush_task is not None:
             self._flush_task.cancel()
             try:
@@ -127,6 +178,404 @@ class AIChat(commands.Cog):
             return True
         parent_id = getattr(channel, "parent_id", None)
         return parent_id is not None and int(parent_id) in allowed
+
+    # ------------------------------------------------- learned generation
+    def _read_channel_ids(self, guild: discord.Guild, cfg: dict[str, Any]) -> set[int]:
+        """Channels explicitly opted in for learning. Empty means none."""
+        ids: set[int] = set()
+        for value in cfg.get("read_channels") or []:
+            text = str(value).strip()
+            if not text:
+                continue
+            if text.isdigit():
+                ids.add(int(text))
+                continue
+            channel = self._resolve_configured_channel(guild, text)
+            if channel is not None:
+                ids.add(int(channel.id))
+        return ids
+
+    def _in_read_scope(self, channel: Any, guild: discord.Guild, cfg: dict[str, Any]) -> bool:
+        ids = self._read_channel_ids(guild, cfg)
+        channel_id = int(getattr(channel, "id", 0) or 0)
+        if channel_id in ids:
+            return True
+        parent_id = getattr(channel, "parent_id", None)
+        return parent_id is not None and int(parent_id) in ids
+
+    def _read_filter_ok(self, message: discord.Message, cfg: dict[str, Any]) -> bool:
+        text = (message.content or "").strip()
+        if len(text) < 2:
+            return False
+        if cfg.get("read_ignore_links", True) and LINK_DETECT_RE.search(text):
+            return False
+        if cfg.get("read_ignore_mentions", False) and MENTION_DETECT_RE.search(text):
+            return False
+        lowered = text.casefold()
+        for word in cfg.get("read_filter_words") or []:
+            needle = str(word).strip().casefold()
+            if needle and needle in lowered:
+                return False
+        return len(normalize_message(text)) >= 2
+
+    async def _remember_for_learning(
+        self, message: discord.Message, guild: discord.Guild, cfg: dict[str, Any]
+    ) -> bool:
+        """Store one opted-in message for learned generation, respecting filters/consent."""
+        if not cfg.get("read_messages"):
+            return False
+        if not self._in_read_scope(message.channel, guild, cfg):
+            return False
+        prefix = self._prefix()
+        if (
+            cfg.get("read_ignore_commands", True)
+            and prefix
+            and (message.content or "").startswith(prefix)
+        ):
+            return False
+        if not self._read_filter_ok(message, cfg):
+            return False
+        try:
+            if await self.bot.db.is_ai_read_opted_out(guild.id, message.author.id):  # type: ignore[attr-defined]
+                return False
+            content = normalize_message(message.content)
+            if not content:
+                return False
+            inserted = await self.bot.db.add_ai_corpus_message(  # type: ignore[attr-defined]
+                guild.id,
+                message.channel.id,
+                message.id,
+                message.author.id,
+                message.author.display_name,
+                content,
+            )
+        except Exception:  # noqa: BLE001 - learning must never break chatting
+            log.warning("Could not store learned message", exc_info=True)
+            return False
+        return bool(inserted)
+
+    async def _purge_corpus_if_due(self, guild: discord.Guild, cfg: dict[str, Any]) -> None:
+        if not cfg.get("read_messages"):
+            return
+        now = self._clock()
+        last = self._last_corpus_purge.get(guild.id)
+        if last is not None and now - last < CORPUS_PURGE_INTERVAL:
+            return
+        self._last_corpus_purge[guild.id] = now
+        try:
+            removed = await self.bot.db.purge_ai_corpus(  # type: ignore[attr-defined]
+                guild.id, int(cfg.get("corpus_retention_days") or 30)
+            )
+            if removed:
+                log.info("Purged %s learned AI messages older than retention window", removed)
+        except Exception:  # noqa: BLE001
+            log.warning("Could not purge learned AI messages", exc_info=True)
+
+    def _next_generation_threshold(self, cfg: dict[str, Any]) -> int:
+        interval = max(5, int(cfg.get("auto_generate_interval") or 25))
+        if not cfg.get("auto_generate_randomize", True):
+            return interval
+        low = max(3, interval // 2)
+        high = max(low + 1, interval + interval // 2)
+        return self._rng.randint(low, high)
+
+    async def _after_learned_message(
+        self, message: discord.Message, guild: discord.Guild, cfg: dict[str, Any]
+    ) -> None:
+        """Count eligible messages and post a learned message when cadence fires."""
+        if not cfg.get("auto_generate_enabled"):
+            return
+        channel = message.channel
+        channel_id = int(channel.id)
+        self._generation_counts[channel_id] += 1
+        threshold = self._generation_thresholds.get(channel_id)
+        if threshold is None:
+            threshold = self._next_generation_threshold(cfg)
+            self._generation_thresholds[channel_id] = threshold
+        if self._generation_counts[channel_id] < threshold:
+            return
+
+        now = self._clock()
+        last = self._last_generation.get(channel_id)
+        if last is not None and now - last < GENERATION_MIN_GAP_SECONDS:
+            return
+        sent_times = self._generation_sent[channel_id]
+        while sent_times and sent_times[0] < now - GENERATION_WINDOW_SECONDS:
+            sent_times.popleft()
+        max_per_hour = max(1, int(cfg.get("auto_generate_max_per_hour") or 6))
+        if len(sent_times) >= max_per_hour:
+            return
+        try:
+            channel_count = await self.bot.db.count_ai_corpus(guild.id, channel_id)  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            return
+        if channel_count < GENERATION_MIN_CORPUS:
+            return
+        try:
+            text = await self._generate_text(guild, channel, cfg, mode="message")
+        except GenerationError:
+            return
+        except Exception:  # noqa: BLE001
+            log.warning("Learned generation failed", exc_info=True)
+            return
+        if not text:
+            return
+        sent = await safe_send(
+            channel,
+            content=text[:MAX_REPLY],
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        if sent is None:
+            return
+        self._remember_bot_message(channel.id, sent)
+        self.tracker.note_bot_message(guild.id, channel.id, ambient=True)
+        self._generation_counts[channel_id] = 0
+        self._generation_thresholds[channel_id] = self._next_generation_threshold(cfg)
+        self._last_generation[channel_id] = now
+        sent_times.append(now)
+        channel_name = getattr(channel, "name", "chat")
+        record_activity(
+            self.bot,
+            "ai_chat",
+            "Auto-generated message",
+            f"THE FLUSSINATOR posted a learned message in #{channel_name}.",
+        )
+
+    async def _ai_refine_generation(
+        self,
+        guild: discord.Guild,
+        cfg: dict[str, Any],
+        samples: list[str],
+        *,
+        draft: str | None = None,
+    ) -> str:
+        if not self.client.configured:
+            raise GenerationError("No AI provider is configured.")
+        sample_block = "\n".join(f"- {line[:160]}" for line in samples[:18] if line.strip())
+        instruction = (
+            "Write one new short message that a regular in this channel might send. "
+            "Match the vocabulary, rhythm, humor and length of these real learned examples. "
+            "Do not invent facts, links, quotes or usernames. No mentions, no links. "
+            "Mostly lowercase, one or two sentences, output only the message.\n"
+            f"Learned examples:\n{sample_block}"
+        )
+        if draft:
+            instruction += f"\nDraft to polish (keep its meaning and words where possible): {draft}"
+        system = build_system_prompt(
+            cfg,
+            guild_name=guild.name,
+            author_name="a channel regular",
+            memories=[],
+            tone="casual",
+        )
+        raw = await self.client.complete(
+            [{"role": "system", "content": system}, {"role": "user", "content": instruction}],
+            model=str(cfg.get("model") or "gpt-4o-mini"),
+            temperature=float(cfg.get("temperature") or 0.85),
+            max_tokens=int(cfg.get("max_tokens") or 220),
+        )
+        cleaned = self._clean(raw).replace("\n", " ").strip()
+        if not cleaned or self._is_skip(cleaned):
+            raise GenerationError("The model did not return a usable message.")
+        return cleaned
+
+    async def _generate_text(
+        self,
+        guild: discord.Guild,
+        channel: Any,
+        cfg: dict[str, Any],
+        *,
+        mode: str = "message",
+        lines: int = 4,
+    ) -> str:
+        """Generate a learned message, dialogue or b*tthurts from stored messages."""
+        rows = await self.bot.db.list_ai_corpus(guild.id, int(channel.id), limit=4000)  # type: ignore[attr-defined]
+        texts = [str(row["content"]) for row in rows if str(row["content"] or "").strip()]
+        if not texts:
+            raise GenerationError("Not enough learned messages yet.")
+        rng = self._rng
+        if mode == "dialogue":
+            grouped: dict[str, list[str]] = defaultdict(list)
+            for row in rows:
+                content = str(row["content"] or "").strip()
+                if content:
+                    grouped[str(row["author_name"] or "member")].append(content)
+            raw = generate_dialogue(grouped, rng, lines=max(2, min(DIALOGUE_MAX_LINES, lines)))
+        elif mode == "butthurts":
+            raw = generate_butthurts(texts, rng)
+        else:
+            draft = generate_message(texts, rng)
+            backend = str(cfg.get("auto_generate_backend") or "markov")
+            raw = draft
+            if backend in {"ai", "hybrid"}:
+                try:
+                    raw = await self._ai_refine_generation(
+                        guild, cfg, texts, draft=draft if backend == "hybrid" else None
+                    )
+                except (AIError, GenerationError) as exc:
+                    log.debug("Falling back to Markov output: %s", exc)
+                    raw = draft
+        cleaned = sanitize_generated(
+            raw,
+            strip_mentions=bool(cfg.get("strip_mentions", True)),
+            strip_links=bool(cfg.get("strip_links", True)),
+        )
+        if not cleaned:
+            raise GenerationError("Generated message was empty after filtering.")
+        return cleaned[:MAX_REPLY]
+
+    async def generate_and_post(
+        self,
+        guild: discord.Guild,
+        *,
+        channel: Any = None,
+        mode: str = "message",
+        lines: int = 4,
+    ) -> tuple[bool, str]:
+        """Generate learned content and post it to an opted-in channel."""
+        cfg = self.cfg
+        locale = str(cfg.get("locale") or "en")
+        if not cfg.get("enabled"):
+            return False, "AI Chat is paused. Turn it on first."
+        if not cfg.get("read_messages"):
+            return False, translate("generation.not_reading", locale)
+        target = channel
+        if target is None:
+            candidates: list[discord.TextChannel] = []
+            for channel_id in self._read_channel_ids(guild, cfg):
+                candidate = guild.get_channel(int(channel_id))
+                if isinstance(candidate, discord.TextChannel):
+                    candidates.append(candidate)
+            if candidates:
+                try:
+                    rows = await self.bot.db.ai_corpus_channel_stats(guild.id)  # type: ignore[attr-defined]
+                    counts = {int(row["channel_id"]): int(row["messages"] or 0) for row in rows}
+                    candidates.sort(key=lambda item: counts.get(int(item.id), 0), reverse=True)
+                except Exception:  # noqa: BLE001
+                    pass
+                target = candidates[0]
+        if target is None:
+            return False, "No opted-in text channel is available."
+        if not self._in_read_scope(target, guild, cfg):
+            return False, "That channel is not opted in for reading."
+        if await self._is_locked(guild.id, target):
+            return False, translate("generation.locked", locale)
+        if not target.permissions_for(guild.me).send_messages:
+            return False, f"I can't send messages in #{target.name}."
+        try:
+            text = await self._generate_text(guild, target, cfg, mode=mode, lines=lines)
+        except GenerationError as exc:
+            return False, str(exc)
+        sent = await safe_send(
+            target,
+            content=text,
+            allowed_mentions=discord.AllowedMentions.none(),
+        )
+        if sent is None:
+            return False, f"Couldn't post in #{target.name}."
+        self._remember_bot_message(target.id, sent)
+        self.tracker.note_bot_message(guild.id, target.id, ambient=True)
+        self._last_generation[int(target.id)] = self._clock()
+        key = {"message": "generation.posted", "dialogue": "generation.dialogue_posted", "butthurts": "generation.butthurts_posted"}.get(mode, "generation.posted")
+        return True, translate(key, locale, channel=target.name)
+
+    async def _command_generate(
+        self,
+        ctx: commands.Context,
+        mode: str,
+        channel: discord.TextChannel | None = None,
+        lines: int = 4,
+    ) -> None:
+        if ctx.guild is None:
+            await self._respond(ctx, "this only works inside the server.")
+            return
+        target = channel or ctx.channel
+        if not isinstance(target, discord.TextChannel):
+            await self._respond(ctx, "pick a normal text channel.")
+            return
+        ok, message = await self.generate_and_post(
+            ctx.guild, channel=target, mode=mode, lines=lines
+        )
+        await self._respond(ctx, message)
+
+    async def corpus_stats(self, guild: discord.Guild) -> dict[str, Any]:
+        cfg = self.cfg
+        rows = await self.bot.db.ai_corpus_channel_stats(guild.id)  # type: ignore[attr-defined]
+        channels: list[dict[str, Any]] = []
+        for row in rows:
+            target = guild.get_channel(int(row["channel_id"]))
+            channels.append(
+                {
+                    "id": str(row["channel_id"]),
+                    "name": target.name if target is not None else str(row["channel_id"]),
+                    "messages": int(row["messages"] or 0),
+                    "newest": row["newest"],
+                }
+            )
+        total = await self.bot.db.count_ai_corpus(guild.id)  # type: ignore[attr-defined]
+        optouts = await self.bot.db.count_ai_read_optouts(guild.id)  # type: ignore[attr-defined]
+        optin_names: list[str] = []
+        for channel_id in self._read_channel_ids(guild, cfg):
+            target = guild.get_channel(int(channel_id))
+            optin_names.append(f"#{target.name}" if target is not None else str(channel_id))
+        return {
+            "ok": True,
+            "count": total,
+            "channels": channels[:12],
+            "optouts": optouts,
+            "read_messages": bool(cfg.get("read_messages")),
+            "read_channels": optin_names,
+            "read_channels_configured": len(cfg.get("read_channels") or []),
+            "auto_generate_enabled": bool(cfg.get("auto_generate_enabled")),
+            "auto_generate_interval": int(cfg.get("auto_generate_interval") or 25),
+            "auto_generate_randomize": bool(cfg.get("auto_generate_randomize", True)),
+            "auto_generate_backend": str(cfg.get("auto_generate_backend") or "markov"),
+            "retention_days": int(cfg.get("corpus_retention_days") or 30),
+        }
+
+    async def wipe_all_corpus(self, guild: discord.Guild) -> tuple[bool, str]:
+        removed = await self.bot.db.clear_ai_corpus(guild.id)  # type: ignore[attr-defined]
+        self._generation_counts.clear()
+        self._generation_thresholds.clear()
+        locale = str(self.cfg.get("locale") or "en")
+        return True, translate("generation.wiped", locale, count=removed)
+
+    # ------------------------------------------------------------ contexts
+    async def _ctx_wipe_message(
+        self, interaction: discord.Interaction, message: discord.Message
+    ) -> None:
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message("This only works inside the server.", ephemeral=True)
+            return
+        allowed = message.author.id == interaction.user.id
+        permissions = getattr(interaction.user, "guild_permissions", None)
+        if permissions is not None and getattr(permissions, "manage_messages", False):
+            allowed = True
+        if not allowed:
+            await interaction.response.send_message(
+                "Only the author or a moderator can wipe that message.", ephemeral=True
+            )
+            return
+        removed = await self.bot.db.clear_ai_corpus(guild.id, message_id=message.id)  # type: ignore[attr-defined]
+        await interaction.response.send_message(
+            f"Wiped {removed} learned message(s) from the corpus.", ephemeral=True
+        )
+
+    async def _ctx_ignore_me(
+        self, interaction: discord.Interaction, member: discord.Member
+    ) -> None:
+        guild = interaction.guild
+        if guild is None:
+            await interaction.response.send_message("This only works inside the server.", ephemeral=True)
+            return
+        # This menu always opts the person clicking it out, never someone else.
+        current = await self.bot.db.is_ai_read_opted_out(guild.id, interaction.user.id)  # type: ignore[attr-defined]
+        opted_out = not current
+        await self.bot.db.set_ai_read_optout(guild.id, interaction.user.id, opted_out)  # type: ignore[attr-defined]
+        locale = str(self.cfg.get("locale") or "en")
+        key = "generation.ignored" if opted_out else "generation.unignored"
+        await interaction.response.send_message(translate(key, locale), ephemeral=True)
 
     async def _is_locked(self, guild_id: int, channel: Any) -> bool:
         channel_id = int(getattr(channel, "id", 0) or 0)
@@ -414,10 +863,16 @@ class AIChat(commands.Cog):
             return
         if message.type not in (discord.MessageType.default, discord.MessageType.reply):
             return
+        if await self._is_locked(guild.id, message.channel):
+            return
+        # Opt-in learned reading is independent from where the AI is allowed
+        # to answer, but channel locks and module-disabled always win.
+        if cfg.get("read_messages"):
+            await self._purge_corpus_if_due(guild, cfg)
+            if await self._remember_for_learning(message, guild, cfg):
+                await self._after_learned_message(message, guild, cfg)
         prefix = self._prefix()
         if prefix and (message.content or "").startswith(prefix):
-            return
-        if await self._is_locked(guild.id, message.channel):
             return
         if not self._channel_allowed(message.channel, guild, cfg):
             return
@@ -773,9 +1228,15 @@ class AIChat(commands.Cog):
             lock_line = ", ".join(names)
         else:
             lock_line = "none"
+        try:
+            stats = await self.corpus_stats(guild)
+            generation_line = self._generation_status_text(guild, stats).replace("\n", " ")
+        except Exception:  # noqa: BLE001 - never break /ai status
+            generation_line = "generation status unavailable."
         return (
             f"ai chat is on ({mode}). brain: {brain}. "
             f"locked channels: {lock_line}. "
+            f"{generation_line} "
             "use `!ai lock #channel`, `!ai unlock #channel`, or `!ai status`."
         )
 
@@ -848,6 +1309,151 @@ class AIChat(commands.Cog):
             "AI replied",
             f"THE FLUSSINATOR answered {ctx.author.display_name} in #{channel_name}.",
         )
+
+    # ------------------------------------------------------ learned commands
+    def _generation_status_text(self, guild: discord.Guild, stats: dict[str, Any]) -> str:
+        reading = "on" if stats["read_messages"] else "off"
+        channels = ", ".join(stats["read_channels"]) or "none"
+        backend = stats["auto_generate_backend"]
+        interval = stats["auto_generate_interval"]
+        cadence = f"every ~{interval} messages (randomized)" if stats["auto_generate_randomize"] else f"every {interval} messages"
+        auto = f"on, {cadence}, {backend}" if stats["auto_generate_enabled"] else "off"
+        return (
+            f"reading is {reading} in: {channels}.\n"
+            f"learned messages: {stats['count']} kept for {stats['retention_days']} days; "
+            f"opted-out members: {stats['optouts']}.\n"
+            f"auto-generation is {auto}; max {int(self.cfg.get('auto_generate_max_per_hour') or 6)}/hour."
+        )
+
+    @commands.hybrid_group(
+        name="generate",
+        invoke_without_command=True,
+        description="Learned message generation and corpus controls.",
+    )
+    @commands.guild_only()
+    async def generate(self, ctx: commands.Context) -> None:
+        if ctx.guild is None:
+            await self._respond(ctx, "this only works inside the server.")
+            return
+        stats = await self.corpus_stats(ctx.guild)
+        await self._respond(ctx, self._generation_status_text(ctx.guild, stats))
+
+    @generate.command(name="status", description="Show learned-reading and auto-generation status.")
+    async def generate_status(self, ctx: commands.Context) -> None:
+        if ctx.guild is None:
+            await self._respond(ctx, "this only works inside the server.")
+            return
+        stats = await self.corpus_stats(ctx.guild)
+        await self._respond(ctx, self._generation_status_text(ctx.guild, stats))
+
+    @generate.command(name="message", description="Post a learned Markov-style message.")
+    @commands.has_permissions(manage_messages=True)
+    @app_commands.describe(channel="Channel to post in (defaults to this channel)")
+    async def generate_message_cmd(
+        self, ctx: commands.Context, channel: discord.TextChannel | None = None
+    ) -> None:
+        await self._command_generate(ctx, "message", channel)
+
+    @generate.command(name="dialogue", description="Post a learned dialogue between real members.")
+    @commands.has_permissions(manage_messages=True)
+    @app_commands.describe(
+        channel="Channel to post in (defaults to this channel)",
+        lines="How many dialogue turns (2-8)",
+    )
+    async def generate_dialogue_cmd(
+        self,
+        ctx: commands.Context,
+        channel: discord.TextChannel | None = None,
+        lines: int = 4,
+    ) -> None:
+        await self._command_generate(ctx, "dialogue", channel, lines)
+
+    @generate.command(name="butthurts", description="Post a learned complaint-style b*tthurts.")
+    @commands.has_permissions(manage_messages=True)
+    @app_commands.describe(channel="Channel to post in (defaults to this channel)")
+    async def generate_butthurts_cmd(
+        self, ctx: commands.Context, channel: discord.TextChannel | None = None
+    ) -> None:
+        await self._command_generate(ctx, "butthurts", channel)
+
+    @generate.command(name="wipe", description="Wipe learned messages for a channel or pattern.")
+    @commands.has_permissions(manage_messages=True)
+    @app_commands.describe(
+        channel="Only wipe this channel (defaults to all channels)",
+        pattern="Only wipe messages containing this text",
+    )
+    async def generate_wipe(
+        self,
+        ctx: commands.Context,
+        channel: discord.TextChannel | None = None,
+        pattern: str | None = None,
+    ) -> None:
+        if ctx.guild is None:
+            await self._respond(ctx, "this only works inside the server.")
+            return
+        needle = (pattern or "").strip() or None
+        removed = await self.bot.db.clear_ai_corpus(  # type: ignore[attr-defined]
+            ctx.guild.id,
+            channel_id=int(channel.id) if channel is not None else None,
+            pattern=needle,
+        )
+        if channel is not None:
+            self._generation_counts.pop(int(channel.id), None)
+            self._generation_thresholds.pop(int(channel.id), None)
+        elif needle is None:
+            self._generation_counts.clear()
+            self._generation_thresholds.clear()
+        where = f" in {channel.mention}" if channel is not None else ""
+        if needle:
+            where += f' matching "{needle[:60]}"'
+        await self._respond(ctx, f"wiped {removed} learned message(s){where}.")
+
+    @generate.command(name="delete", description="Wipe one learned message by Discord message ID.")
+    @commands.has_permissions(manage_messages=True)
+    @app_commands.describe(message_id="Discord message ID to remove from the learned corpus")
+    async def generate_delete(self, ctx: commands.Context, message_id: str) -> None:
+        if ctx.guild is None:
+            await self._respond(ctx, "this only works inside the server.")
+            return
+        raw = str(message_id).strip()
+        if not raw.isdigit():
+            await self._respond(ctx, "message id has to be a number. copy it with developer mode on.")
+            return
+        removed = await self.bot.db.clear_ai_corpus(  # type: ignore[attr-defined]
+            ctx.guild.id, message_id=int(raw)
+        )
+        if not removed:
+            await self._respond(ctx, "nothing stored for that message id.")
+            return
+        await self._respond(ctx, f"wiped {removed} learned message(s).")
+
+    @commands.hybrid_command(
+        name="ignore-me",
+        description="Opt out of THE FLUSSINATOR reading or mimicking your messages.",
+    )
+    @commands.guild_only()
+    @app_commands.describe(ignored="True to opt out, False to allow reading again")
+    async def ignore_me(self, ctx: commands.Context, ignored: bool = True) -> None:
+        if ctx.guild is None:
+            await self._respond(ctx, "this only works inside the server.")
+            return
+        await self.bot.db.set_ai_read_optout(ctx.guild.id, ctx.author.id, bool(ignored))  # type: ignore[attr-defined]
+        locale = str(self.cfg.get("locale") or "en")
+        key = "generation.ignored" if ignored else "generation.unignored"
+        await self._respond(ctx, translate(key, locale))
+
+    @commands.hybrid_command(
+        name="unignore-me",
+        description="Allow THE FLUSSINATOR to read your messages again.",
+    )
+    @commands.guild_only()
+    async def unignore_me(self, ctx: commands.Context) -> None:
+        if ctx.guild is None:
+            await self._respond(ctx, "this only works inside the server.")
+            return
+        await self.bot.db.set_ai_read_optout(ctx.guild.id, ctx.author.id, False)  # type: ignore[attr-defined]
+        locale = str(self.cfg.get("locale") or "en")
+        await self._respond(ctx, translate("generation.unignored", locale))
 
     # -------------------------------------------------------- dashboard API
     async def _pick_test_channel(
@@ -944,7 +1550,21 @@ class AIChat(commands.Cog):
                     "name": target.name if target is not None else str(row["channel_id"]),
                 }
             )
-        return {"ok": True, "count": total, "users": members, "notes": notes, "locked": locked}
+        try:
+            corpus_total = await self.bot.db.count_ai_corpus(guild.id)  # type: ignore[attr-defined]
+            optouts = await self.bot.db.count_ai_read_optouts(guild.id)  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            corpus_total, optouts = 0, 0
+        return {
+            "ok": True,
+            "count": total,
+            "users": members,
+            "notes": notes,
+            "locked": locked,
+            "corpus_count": corpus_total,
+            "optouts": optouts,
+            "read_messages": bool(cfg.get("read_messages")),
+        }
 
 
 async def setup(bot: commands.Bot) -> None:

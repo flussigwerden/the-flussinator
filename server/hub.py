@@ -568,6 +568,62 @@ class Hub:
                 "locked": [{"id": "staff-chat", "name": "staff-chat"}],
             }
 
+        if action == "ai-corpus-stats":
+            if self.mode == "live":
+                return await self._run_live_action(action, payload)
+            cfg = self.store.get_module("ai_chat")
+            return {
+                "ok": True,
+                "count": 42,
+                "channels": [
+                    {"id": "general", "name": "general", "messages": 31},
+                    {"id": "bot-spam", "name": "bot-spam", "messages": 11},
+                ],
+                "optouts": 1,
+                "read_messages": bool(cfg.get("read_messages")),
+                "read_channels": list(cfg.get("read_channels") or [])[:8],
+                "read_channels_configured": len(cfg.get("read_channels") or []),
+                "auto_generate_enabled": bool(cfg.get("auto_generate_enabled")),
+                "auto_generate_interval": int(cfg.get("auto_generate_interval") or 25),
+                "auto_generate_randomize": bool(cfg.get("auto_generate_randomize", True)),
+                "auto_generate_backend": str(cfg.get("auto_generate_backend") or "markov"),
+                "retention_days": int(cfg.get("corpus_retention_days") or 30),
+            }
+
+        if action == "wipe-ai-corpus":
+            if self.mode == "live":
+                result = await self._run_live_action(action, payload)
+                message = result.get("message") or "Learned messages wiped."
+            else:
+                await asyncio.sleep(0.25)
+                message = "Demo corpus wiped. Nothing was stored on this machine."
+            event = self.record_activity(
+                "ai_chat", "Learned messages wiped", "The learned message corpus was cleared."
+            )
+            return {"ok": True, "message": message, "activity": event}
+
+        if action == "post-generated-message":
+            cfg = self.store.get_module("ai_chat")
+            if not cfg["enabled"]:
+                raise ActionError("Turn on the AI Chat module before generating a message.")
+            if not cfg.get("read_messages"):
+                raise ActionError("Turn on message reading before generating a message.")
+            mode = str(payload.get("mode") or "message").lower()
+            channel_name = self._channel_name((cfg.get("read_channels") or ["general"])[0], "general")
+            if self.mode == "live":
+                result = await self._run_live_action(action, payload)
+                message = result.get("message") or f"Learned message posted in #{channel_name}."
+            else:
+                await asyncio.sleep(0.35)
+                message = f"Demo learned {mode} posted in #{channel_name}."
+            event = self.record_activity(
+                "ai_chat",
+                "Learned message generated",
+                f"THE FLUSSINATOR posted a learned {mode} in #{channel_name}."
+                + (" (demo)" if self.mode == "demo" else ""),
+            )
+            return {"ok": True, "message": message, "activity": event}
+
         raise ActionError(f"Unknown action: {action}", 404)
 
     @staticmethod

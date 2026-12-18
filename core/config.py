@@ -230,6 +230,22 @@ DEFAULT_MODULES: dict[str, dict[str, Any]] = {
         "cooldown_seconds": 4,
         "ambient_share_percent": 8,
         "typing_indicator": True,
+        # GenAI-style opt-in reading and learned auto-generation.
+        "read_messages": False,
+        "read_channels": [],
+        "read_filter_words": [],
+        "read_ignore_links": True,
+        "read_ignore_commands": True,
+        "read_ignore_mentions": False,
+        "corpus_retention_days": 30,
+        "auto_generate_enabled": False,
+        "auto_generate_interval": 25,
+        "auto_generate_randomize": True,
+        "auto_generate_backend": "markov",
+        "auto_generate_max_per_hour": 6,
+        "strip_mentions": True,
+        "strip_links": True,
+        "locale": "en",
     },
 }
 
@@ -260,6 +276,7 @@ ENUMS: dict[tuple[str, str], set[str]] = {
     ("leveling", "level_curve"): {"classic", "fast", "marathon"},
     ("leveling", "announce_mode"): {"channel", "dm", "off"},
     ("ai_chat", "respond_mode"): {"mentions", "channel"},
+    ("ai_chat", "auto_generate_backend"): {"markov", "ai", "hybrid"},
 }
 INT_BOUNDS: dict[tuple[str, str], tuple[int, int]] = {
     ("automod", "mention_limit"): (2, 25),
@@ -278,6 +295,9 @@ INT_BOUNDS: dict[tuple[str, str], tuple[int, int]] = {
     ("ai_chat", "memory_retention_days"): (1, 365),
     ("ai_chat", "cooldown_seconds"): (0, 120),
     ("ai_chat", "ambient_share_percent"): (2, 20),
+    ("ai_chat", "corpus_retention_days"): (1, 90),
+    ("ai_chat", "auto_generate_interval"): (5, 500),
+    ("ai_chat", "auto_generate_max_per_hour"): (1, 30),
 }
 FLOAT_BOUNDS: dict[tuple[str, str], tuple[float, float]] = {
     ("ai_chat", "temperature"): (0.0, 2.0),
@@ -304,6 +324,7 @@ STR_MAX = {
     "extra_instructions": 2000,
     "creator_name": 80,
     "model": 80,
+    "locale": 16,
 }
 OPTIONAL_STR_KEYS = {"extra_instructions"}
 DEFAULT_STR_MAX = 2000
@@ -321,6 +342,8 @@ MAX_LIST_ITEMS = {
     "support_roles": 25,
     "allowed_role_ids": 25,
     "allowed_roles": 25,
+    "read_channels": 50,
+    "read_filter_words": 100,
 }
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 COMMAND_NAME_RE = re.compile(r"^[a-z0-9_-]{1,32}$")
@@ -560,8 +583,11 @@ def validate_module_config(
         raise ConfigValidationError("automod.action: unknown action")
     if module_id == "roles" and cleaned["reaction_mode"] not in ENUMS[("roles", "reaction_mode")]:
         raise ConfigValidationError("roles.reaction_mode: unknown mode")
-    if module_id == "ai_chat" and cleaned["respond_mode"] not in ENUMS[("ai_chat", "respond_mode")]:
-        raise ConfigValidationError("ai_chat.respond_mode: unknown mode")
+    if module_id == "ai_chat":
+        if cleaned["respond_mode"] not in ENUMS[("ai_chat", "respond_mode")]:
+            raise ConfigValidationError("ai_chat.respond_mode: unknown mode")
+        if cleaned["auto_generate_backend"] not in ENUMS[("ai_chat", "auto_generate_backend")]:
+            raise ConfigValidationError("ai_chat.auto_generate_backend: unknown generator")
     return cleaned
 
 

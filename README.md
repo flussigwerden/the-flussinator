@@ -28,7 +28,10 @@ python -m venv .venv
 .venv\Scripts\python.exe run.py
 ```
 
-Then open **http://127.0.0.1:8000**.
+Then create `.env` from `.env.example`, set a case-sensitive `WORKSPACE_PASSWORD`, and open
+**http://127.0.0.1:8000**. The control room asks for that password before loading any
+settings, actions or WebSocket events. The password is checked server-side and is never
+bundled into the page.
 
 On Windows you can also double-click `start.bat`.
 
@@ -36,7 +39,7 @@ On Windows you can also double-click `start.bat`.
 | --- | --- |
 | `--no-bot` | Dashboard only, always demo mode |
 | `--port 8100` | Use another port |
-| `--host 0.0.0.0` | Listen on your network (no auth — see below) |
+| `--host 0.0.0.0` | Listen on your network (still password-gated — see Security below) |
 | `--reload` | Auto-reload for development |
 
 ---
@@ -95,7 +98,7 @@ On the dashboard, **Sync commands** forces a refresh.
 | **Tickets** | Button panel, private ticket channels, support pings, transcripts to a log channel |
 | **Temp Voice** | "Join to create" hub that spawns personal rooms and cleans them up |
 | **Utility & Info** | `/help`, `/ping`, `/botinfo`, `/serverinfo`, `/userinfo`, `/avatar`, prefix support |
-| **AI Chat** | A resident AI with a fixed personality, tone awareness, learned channel rhythm, adaptive auto-chat, short-term context, channel locks and member-controlled long-term memory |
+| **AI Chat** | A resident AI with a fixed personality, tone awareness, learned channel rhythm, adaptive auto-chat, short-term context, channel locks, member-controlled long-term memory, plus opt-in learned reading and Markov-style auto-generation (messages, dialogues, b*tthurts) |
 
 Each page has a live Discord-style preview that updates as you type, a short
 explanation of what the bot needs, and a one-click reset to defaults.
@@ -151,6 +154,35 @@ for live replies.
   and override conflicting persona text — no slurs or targeted harassment, no
   piling on someone in distress, no storing whole transcripts or sensitive data.
 
+#### GenAI-inspired learned reading and auto-generation
+
+Non-image generation features inspired by GenAI's public feature list, implemented
+locally with a Markov chain (`core/markov.py`):
+
+- **Opt-in reading only:** `read_messages` is off by default, and only channels in
+  `read_channels` are ever stored. Channel locks, `/ignore-me` opt-outs, filter
+  words, link/command/mention skips all apply before something is stored.
+- **30-day retention:** stored messages are purged automatically after
+  `corpus_retention_days` (default 30). Links and mentions are normalized before
+  storage; generated output strips mentions and links by default.
+- **Three generators:** `/generate message` posts a learned line, `/generate dialogue`
+  alternates lines from two members' own learned chains, and `/generate butthurts`
+  builds a rant-style b*tthurts from complaint-heavy messages.
+- **Auto-generation cadence:** when enabled, eligible messages are counted per
+  channel; roughly every `auto_generate_interval` messages a learned line may be
+  posted. `auto_generate_randomize` picks a fresh threshold between 0.5x and 1.5x
+  each time. A 45-second minimum gap and `auto_generate_max_per_hour` hard cap
+  prevent spam, and quiet hours still apply. The generator can be `markov` (fully
+  local), `ai` (model writes from real samples) or `hybrid` (Markov draft + AI polish,
+  falling back to Markov on any failure).
+- **Member controls:** `/ignore-me` opts a member out and immediately deletes their
+  learned lines; `/unignore-me` reverses it. `/generate wipe` deletes by channel or
+  text pattern, `/generate delete` removes one message by ID, and the dashboard
+  generation card can post or wipe the whole corpus. Members can also right-click
+  a message to wipe it or themselves to opt out.
+- **Localization seam:** status strings live in `core/i18n.py` keyed by `locale`
+  (`en` ships today).
+
 ### Lifecycle commands
 
 ```
@@ -158,6 +190,8 @@ for live replies.
 /rank  /leaderboard  /embed  /ticket-panel  /help
 /ask  /memory view  /memory forget  /memory optin  /memory optout
 /ai lock  /ai unlock  /ai status
+/generate status  /generate message  /generate dialogue  /generate butthurts
+/generate wipe  /generate delete  /ignore-me  /unignore-me
 ```
 
 Most moderation commands also work with the prefix (`!warn`, `!clear`, …) unless
@@ -174,29 +208,40 @@ server/hub.py          dashboard state: demo/live modes, actions, WebSocket feed
 core/config.py         defaults + validation for every module
 core/ai.py             persona prompt, tone detection, provider client and memory parsing
 core/behavior.py       aggregate channel rhythm learning and adaptive auto-chat pacing
+core/markov.py         tokenizer, Markov chain, dialogue and b*tthurts generators, output sanitizer
+core/i18n.py           localization seam for learned-generation status strings
 core/demo.py           demo guild, channels, roles, activity
+server/auth.py         server-side sessions, password check and brute-force guard
 bot/client.py          discord.py client, cog loading, live payload publishing
 bot/runtime.py         bot lifecycle + dashboard action bridge
 bot/helpers.py         resolvers, templates, log/activity helpers
-bot/database.py        SQLite (warnings, levels, tickets, temp rooms, AI memory)
+bot/database.py        SQLite (warnings, levels, tickets, temp rooms, AI memory, learned corpus, opt-outs)
 bot/cogs/              one file per module
 web/                   the dashboard (plain HTML/CSS/ES modules, no build step)
 data/config.json       your saved settings (created on first run)
-data/kestrel.sqlite3   bot state (warnings, XP, tickets, temp rooms, AI memory, chat locks, aggregate behavior stats)
-docs/                  static overview site (GitHub Pages)
+data/kestrel.sqlite3   bot state (warnings, XP, tickets, temp rooms, AI memory, learned corpus, chat locks, behavior stats)
+docs/                  static overview site with live status tag (GitHub Pages)
 Dockerfile             container image for 24/7 hosting
 docker-compose.yml     restart-always deployment with a persistent data volume
-scripts/               Windows autostart / keep-alive runner
+scripts/               Windows autostart / keep-alive supervisor + Cloudflare tunnel heartbeat
 ```
 
 ---
 
 ## Public overview site (GitHub Pages)
 
-`docs/` contains a static, login-free overview site for THE FLUSSINATOR —
-landing page, module features, command reference and privacy notes. It reuses the
-control room's theme, fonts and icon, with no build step. The live dashboard is
-**not** part of this site; it stays on your host.
+`docs/` contains the static overview site for THE FLUSSINATOR — landing page,
+module features, command reference and privacy notes. It reuses the control room's
+theme, fonts and icon, with no build step. The live dashboard is **not** hosted on
+GitHub Pages; it stays on the host PC and is exposed through a password-gated
+Cloudflare quick tunnel while the PC is online.
+
+The landing page status tag is live: it reads a public heartbeat (`status.json`
+in a gist owned by `flussigwerden`) for the current tunnel URL, then verifies
+`/api/health` directly from the browser. It shows **Online** only when the
+heartbeat is fresh and the workspace reports a healthy, connected live Discord
+bot; otherwise it shows **Offline** with an honest note. The password is never
+part of the overview site or the heartbeat.
 
 It is live at **https://flussigwerden.github.io/the-flussinator/** from the public
 GitHub repository **flussigwerden/the-flussinator**.
@@ -233,9 +278,11 @@ docker compose logs -f
 - `restart: unless-stopped` brings the bot back after crashes and reboots.
 - `./data` is mounted at `/data`; `KESTREL_DATA_DIR=/data` keeps config, SQLite and
   memory across redeploys.
-- The dashboard port is bound to `127.0.0.1:8000` on the host. It has no login, so
-  reach it through an SSH tunnel (`ssh -L 8000:127.0.0.1:8000 user@vps`) or a
-  private reverse proxy with your own auth. Do not expose it publicly.
+- The dashboard port is bound to `127.0.0.1:8000` on the host and is protected by
+  the `WORKSPACE_PASSWORD` login. Reach it through an SSH tunnel
+  (`ssh -L 8000:127.0.0.1:8000 user@vps`) or put a TLS reverse proxy in front of it.
+  Never commit the password or reuse a weak one; sessions are HttpOnly cookies and
+  failed logins are rate-limited per client IP.
 - `.env` is read by Compose via `env_file` and is excluded from the image.
 
 The same `Dockerfile` works on any container host that supports a persistent
@@ -244,20 +291,36 @@ of git and set its variables as host secrets there.
 
 ### Option B — Windows autostart (this PC)
 
-`scripts/run_forever.ps1` runs the bot in a loop and restarts it after 5 seconds
-if it exits. `scripts/install_autostart.ps1` registers it as a hidden Scheduled
-Task that starts at logon, never times out, and retries on failure:
+`scripts/run_forever.ps1` supervises three things while the Windows user is signed
+in: the bot + dashboard (restarted after 5 seconds if it exits), a Cloudflare
+quick tunnel (`cloudflared.exe`, auto-downloaded to
+`%LOCALAPPDATA%\THE FLUSSINATOR\bin` if missing) that exposes the workspace over
+HTTPS, and the public heartbeat gist. `scripts/install_autostart.ps1` registers it
+as a hidden Scheduled Task that starts at logon, never times out, and retries on
+failure:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\install_autostart.ps1
 Start-ScheduledTask -TaskName "THE FLUSSINATOR"
 ```
 
-Logs go to `%LOCALAPPDATA%\THE FLUSSINATOR\logs\bot.log`. This keeps the bot up
-while the Windows user is signed in; it is not a substitute for an always-on
-server. Stop it with `Disable-ScheduledTask -TaskName "THE FLUSSINATOR"` or
-`Stop-ScheduledTask -TaskName "THE FLUSSINATOR"`, and use the task only when you
-are not already running `run.py` by hand.
+Logs go to `%LOCALAPPDATA%\THE FLUSSINATOR\logs\`:
+
+- `bot.log` — dashboard/bot output
+- `supervisor.log` — restarts, tunnel URL, health/heartbeat publishes
+- `tunnel.log` — cloudflared output
+- `status.json` — last heartbeat written locally
+
+The current tunnel URL is also shown on the GitHub Pages overview once the
+heartbeat is published. The page status tag flips to **Offline** automatically if
+the heartbeat is stale, the tunnel stops answering, or the bot is not connected.
+Cloudflare quick-tunnel URLs are random and change whenever the tunnel restarts;
+the runner republishes the new URL automatically. Logs and heartbeat publishing
+require the `gh` CLI to be authenticated on the same Windows account (it stores
+the token in the credential manager and refreshes it automatically). Stop with
+`Stop-ScheduledTask -TaskName "THE FLUSSINATOR"`; if an old child process lingers,
+end its `python`/`cloudflared` process before starting `run.py` by hand. Use the
+task only when you are not already running `run.py` yourself.
 
 ---
 
@@ -283,6 +346,9 @@ Useful environment variables (`.env`):
 | `KESTREL_DATA_DIR` | `data` | Where config and the database live |
 | `KESTREL_HOST` | `127.0.0.1` | Dashboard bind address |
 | `KESTREL_PORT` | `8000` | Dashboard port |
+| `WORKSPACE_PASSWORD` | — | Required case-sensitive password for the live workspace (server-side only) |
+| `WORKSPACE_ALLOWED_ORIGINS` | GitHub Pages + localhost | Extra comma-separated CORS origins for health/status reads |
+| `FLUSSINATOR_TUNNEL` | `on` | Set to `off` to skip the Cloudflare tunnel in `run_forever.ps1` |
 | `AI_API_KEY` | — | Key for the AI Chat provider (any OpenAI-compatible endpoint) |
 | `AI_API_BASE` | `https://api.openai.com/v1` | Chat-completions base URL; point it at OpenRouter or a local model |
 
@@ -290,13 +356,25 @@ Useful environment variables (`.env`):
 
 ## Security
 
-THE FLUSSINATOR v1 is a **single-owner local tool**. There is no login, and the API is
-open to anything that can reach the port. It binds to `127.0.0.1` by default for
-that reason.
+The live control room is password-gated server-side. Leave `WORKSPACE_PASSWORD`
+unset and the workspace stays locked with a setup message; there is no default
+password. Sessions are random tokens stored in memory, delivered as `HttpOnly`,
+`SameSite=Lax` cookies (marked `Secure` behind HTTPS), and expire after 12 hours
+(or immediately on sign-out). Login failures are rate-limited per client IP.
 
-- Keep it on localhost, or put it behind a private network with your own auth.
-- Never commit `.env` — it is already in `.gitignore`.
-- Your token is only read by the Python process; it is never sent to the browser.
+- `/api/health`, `/api/auth/status`, `/api/auth/login` and `/api/auth/logout` are
+  the only public API paths. Bootstrap, module settings, actions, OpenAPI and the
+  `/ws` WebSocket all require a valid session.
+- Cross-origin access is limited to configured `WORKSPACE_ALLOWED_ORIGINS` and
+  read-only methods, so the GitHub Pages status tag can read health/status without
+  being able to authenticate or modify anything. Browsers cannot read cookies
+  across origins, and the tunnel URL is only the login-gated workspace.
+- The password lives only in `.env` on the host. It is never included in
+  `web/`, `docs/`, the heartbeat gist, logs, or any API response.
+- Rotate the password by editing `.env` and restarting the task; all sessions are
+  in memory and disappear on restart.
+- Keep `.env` out of git — it is already in `.gitignore`. The Discord token is
+  only read by the Python process and never sent to the browser.
 
 ---
 
@@ -310,18 +388,37 @@ http://127.0.0.1:8000/api/docs                # interactive API docs
 
 The dashboard talks to the server through:
 
-- `GET /api/bootstrap` — everything the UI needs for a first paint
+- `POST /api/auth/login` / `POST /api/auth/logout` / `GET /api/auth/status` — session auth
+- `GET /api/health` — public health (`status`, `mode`, `connected`, `connection_error`)
+- `GET /api/bootstrap` — everything the UI needs for a first paint (auth required)
 - `PATCH /api/modules/{id}` — save a module's settings
 - `POST /api/modules/{id}/reset` — restore defaults
-- `POST /api/actions/{action}` — `sync-commands`, `test-welcome`, `send-test-embed`, `post-ticket-panel`
+- `POST /api/actions/{action}` — includes `sync-commands`, `test-welcome`,
+  `send-test-embed`, `post-ticket-panel`, `test-ai-chat`, `ai-memory-stats`,
+  `ai-corpus-stats`, `wipe-ai-corpus`, `post-generated-message`, `purge-ai-memory`
 - `WS /ws` — ticks, activity events, settings-change broadcasts and bot status
+
+The protected endpoints answer `401` until a session cookie is present; the
+WebSocket closes with code `4401` without one.
 
 ---
 
 ## Troubleshooting
 
+**The dashboard asks for a password or says "Workspace password not configured".**
+Set `WORKSPACE_PASSWORD` in `.env` on the host and restart the scheduled task (or `run.py`).
+The password is case-sensitive. If a session expires after 12 hours or a restart, sign in again.
+
 **The dashboard says "Control room unavailable".**
-The server isn't running or crashed. Check the terminal running `run.py`.
+The server isn't running or crashed. Check the terminal running `run.py` (or
+`%LOCALAPPDATA%\THE FLUSSINATOR\logs\bot.log` and `supervisor.log` for the scheduled task).
+
+**The GitHub Pages status tag says Offline while the PC is on.**
+Check `supervisor.log` for the tunnel URL and heartbeat publishes. Confirm `gh auth status`
+works for the Windows account running the task, that port `8000` answers `/api/health`,
+and that the bot is actually connected (`mode: "live"`, `connected: true`). The tag
+also requires the heartbeat to be less than 3 minutes old; restart the scheduled task
+if the supervisor is stuck.
 
 **The bot connects but nothing happens.**
 Enable the **Message Content** and **Server Members** intents in the Developer

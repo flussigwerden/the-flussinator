@@ -8,10 +8,19 @@ from core.config import DEFAULT_MODULES
 from server.main import create_app
 
 
+TEST_PASSWORD = "Test-Workspace-Pass-7!"
+
+
 @pytest.fixture()
-def client(tmp_path):
-    app = create_app(tmp_path, start_bot=False)
+def app(tmp_path):
+    return create_app(tmp_path, start_bot=False, workspace_password=TEST_PASSWORD)
+
+
+@pytest.fixture()
+def client(app):
     with TestClient(app) as test_client:
+        login = test_client.post("/api/auth/login", json={"password": TEST_PASSWORD})
+        assert login.status_code == 200
         yield test_client
 
 

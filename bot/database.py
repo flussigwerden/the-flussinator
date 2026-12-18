@@ -88,6 +88,27 @@ CREATE TABLE IF NOT EXISTS ai_behavior_stats (
 );
 
 CREATE INDEX IF NOT EXISTS idx_ai_behavior_guild_day ON ai_behavior_stats (guild_id, day);
+
+CREATE TABLE IF NOT EXISTS ai_corpus (
+    guild_id INTEGER NOT NULL,
+    channel_id INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    author_id INTEGER NOT NULL,
+    author_name TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (guild_id, message_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_corpus_channel
+    ON ai_corpus (guild_id, channel_id, created_at);
+
+CREATE TABLE IF NOT EXISTS ai_generation_optout (
+    guild_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (guild_id, user_id)
+);
 """
 
 
@@ -444,3 +465,151 @@ class Database:
         await self.execute(
             "DELETE FROM ai_behavior_stats WHERE guild_id = ? AND day < ?", (guild_id, cutoff)
         )
+
+    # ------------------------------------------------------- ai learned corpus
+    async def add_ai_corpus_message(
+        self,
+        guild_id: int,
+        channel_id: int,
+        message_id: int,
+        author_id: int,
+        author_name: str,
+        content: str,
+    ) -> bool:
+        """Store one opted-in message for learned generation (deduplicated)."""
+        async with self._lock:
+            cursor = await self.db.execute(
+                "INSERT OR IGNORE INTO ai_corpus "
+                "(guild_id, channel_id, message_id, author_id, author_name, content, created_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    int(guild_id),
+                    int(channel_id),
+                    int(message_id),
+                    int(author_id),
+                    str(author_name)[:64],
+                    str(content)[:600],
+                    _now(),
+                ),
+            )
+            await self.db.commit()
+            inserted = cursor.rowcount > 0
+            await cursor.close()
+            return inserted
+
+    async def list_ai_corpus(
+        self,
+        guild_id: int,
+        channel_id: int | None = None,
+        *,
+        limit: int = 4000,
+    ) -> list[aiosqlite.Row]:
+        if channel_id is None:
+            return await self.fetchall(
+                "SELECT * FROM ai_corpus WHERE guild_id = ? ORDER BY created_at DESC LIMIT ?",
+                (int(guild_id), int(limit)),
+            )
+        return await self.fetchall(
+            "SELECT * FROM ai_corpus WHERE guild_id = ? AND channel_id = ? "
+            "ORDER BY created_at DESC LIMIT ?",
+            (int(guild_id), int(channel_id), int(limit)),
+        )
+
+    async def ai_corpus_channel_stats(self, guild_id: int) -> list[aiosqlite.Row]:
+        return await self.fetchall(
+            "SELECT channel_id, COUNT(*) AS messages, MIN(created_at) AS oldest, "
+            "MAX(created_at) AS newest FROM ai_corpus WHERE guild_id = ? "
+            "GROUP BY channel_id ORDER BY messages DESC",
+            (int(guild_id),),
+        )
+
+    async def count_ai_corpus(self, guild_id: int, channel_id: int | None = None) -> int:
+        if channel_id is None:
+            row = await self.fetchone(
+                "SELECT COUNT(*) AS total FROM ai_corpus WHERE guild_id = ?", (int(guild_id),)
+            )
+        else:
+            row = await self.fetchone(
+                "SELECT COUNT(*) AS total FROM ai_corpus WHERE guild_id = ? AND channel_id = ?",
+                (int(guild_id), int(channel_id)),
+            )
+        return int(row["total"]) if row else 0
+
+    async def purge_ai_corpus(self, guild_id: int, days: int = 30) -> int:
+        """Delete learned messages older than the retention window."""
+        cutoff = (
+            datetime.now(timezone.utc) - timedelta(days=max(1, int(days)))
+        ).isoformat()
+        async with self._lock:
+            cursor = await self.db.execute(
+                "DELETE FROM ai_corpus WHERE guild_id = ? AND created_at < ?",
+                (int(guild_id), cutoff),
+            )
+            await self.db.commit()
+            removed = cursor.rowcount or 0
+            await cursor.close()
+            return int(removed)
+
+    async def clear_ai_corpus(
+        self,
+        guild_id: int,
+        *,
+        channel_id: int | None = None,
+        pattern: str | None = None,
+        user_id: int | None = None,
+        message_id: int | None = None,
+    ) -> int:
+        """Wipe learned messages by channel, member, message id or text pattern."""
+        conditions = ["guild_id = ?"]
+        params: list[Any] = [int(guild_id)]
+        if channel_id is not None:
+            conditions.append("channel_id = ?")
+            params.append(int(channel_id))
+        if user_id is not None:
+            conditions.append("author_id = ?")
+            params.append(int(user_id))
+        if message_id is not None:
+            conditions.append("message_id = ?")
+            params.append(int(message_id))
+        if pattern:
+            escaped = (
+                str(pattern).replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            )
+            conditions.append("content LIKE ? ESCAPE '\\'")
+            params.append(f"%{escaped}%")
+        query = "DELETE FROM ai_corpus WHERE " + " AND ".join(conditions)
+        async with self._lock:
+            cursor = await self.db.execute(query, tuple(params))
+            await self.db.commit()
+            removed = cursor.rowcount or 0
+            await cursor.close()
+            return int(removed)
+
+    async def is_ai_read_opted_out(self, guild_id: int, user_id: int) -> bool:
+        row = await self.fetchone(
+            "SELECT 1 FROM ai_generation_optout WHERE guild_id = ? AND user_id = ?",
+            (int(guild_id), int(user_id)),
+        )
+        return row is not None
+
+    async def set_ai_read_optout(self, guild_id: int, user_id: int, opted_out: bool) -> None:
+        if opted_out:
+            await self.execute(
+                "INSERT OR IGNORE INTO ai_generation_optout (guild_id, user_id, created_at) "
+                "VALUES (?, ?, ?)",
+                (int(guild_id), int(user_id), _now()),
+            )
+            # Existing learned lines from this member are removed immediately.
+            await self.clear_ai_corpus(guild_id, user_id=user_id)
+        else:
+            await self.execute(
+                "DELETE FROM ai_generation_optout WHERE guild_id = ? AND user_id = ?",
+                (int(guild_id), int(user_id)),
+            )
+
+    async def count_ai_read_optouts(self, guild_id: int) -> int:
+        row = await self.fetchone(
+            "SELECT COUNT(*) AS total FROM ai_generation_optout WHERE guild_id = ?",
+            (int(guild_id),),
+        )
+        return int(row["total"]) if row else 0

@@ -541,6 +541,38 @@ function aiMemoryCard(state) {
     </section>`;
 }
 
+function aiCorpusCard() {
+  return `
+    <section class="studio-card" data-ai-corpus-card>
+      <div class="studio-head">
+        <h2>${icon("eye", 15)} Learned reading &amp; auto-generation</h2>
+        <span class="badge" data-ai-corpus-badge>Loading…</span>
+      </div>
+      <div class="studio-body">
+        <p class="field-desc" style="margin:0">GenAI-style Markov learning only reads channels you explicitly opt in below. Messages are stored for 30 days by default, members can opt out with <code class="code-inline">/ignore-me</code>, and channel locks always win. Generated output never pings anyone.</p>
+        <div class="info-chips" data-ai-corpus-summary><span class="tiny-chip">${icon("sparkles", 11)} Checking learned corpus…</span></div>
+        <div class="info-chips" data-ai-corpus-channels></div>
+        <div class="info-actions">
+          <button class="btn sm" type="button" data-action="post-generated-message" data-mode="message">
+            ${icon("message", 13)} Post learned message
+          </button>
+          <button class="btn sm" type="button" data-action="post-generated-message" data-mode="dialogue">
+            ${icon("scroll", 13)} Post dialogue
+          </button>
+          <button class="btn sm" type="button" data-action="post-generated-message" data-mode="butthurts">
+            ${icon("alert", 13)} Post b*tthurts
+          </button>
+          <button class="btn ghost sm" type="button" data-action="refresh-ai-corpus">
+            ${icon("refresh", 13)} Refresh
+          </button>
+          <button class="btn danger sm" type="button" data-action="wipe-ai-corpus">
+            ${icon("trash", 13)} Wipe learned messages
+          </button>
+        </div>
+      </div>
+    </section>`;
+}
+
 export function renderModulePage(state, moduleId) {
   const module = MODULES[moduleId];
   const data = state.data;
@@ -581,6 +613,7 @@ export function renderModulePage(state, moduleId) {
 
       ${moduleId === "embeds" ? studioCard(state) : ""}
       ${moduleId === "ai_chat" ? aiMemoryCard(state) : ""}
+      ${moduleId === "ai_chat" ? aiCorpusCard() : ""}
 
       <div class="module-layout">
         <div class="module-settings">

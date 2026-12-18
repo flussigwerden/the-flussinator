@@ -57,8 +57,9 @@
     <section class="section">
       <div class="wrap">
         <div class="callout">
-          <strong>Private server, no login needed:</strong> permissions are handled by Discord roles.
-          Hidden or locked channels stay hidden from the bot too.
+          <strong>Discord vs. the control room:</strong> Discord permissions are handled by server roles.
+          The live web control room is separate: it is gated by the owner's server-side workspace password,
+          and the bot never exposes that password to the browser.
         </div>
 
         <div class="command-group">
@@ -124,7 +125,15 @@
                 <tr><td><code>/memory optin</code></td><td>Allow long-term memory notes about you again.</td></tr>
                 <tr><td><code>/ai lock</code></td><td>Mute AI chat in a channel. Requires Manage Channels. Also <code>!ai lock #channel</code>.</td></tr>
                 <tr><td><code>/ai unlock</code></td><td>Let AI chat speak in a locked channel again. Requires Manage Channels.</td></tr>
-                <tr><td><code>/ai status</code></td><td>Show AI chat settings and the channels currently locked.</td></tr>
+                <tr><td><code>/ai status</code></td><td>Show AI chat settings, locked channels and learned-reading status.</td></tr>
+                <tr><td><code>/generate status</code></td><td>Show opted-in read channels, stored learned messages and auto-generation cadence.</td></tr>
+                <tr><td><code>/generate message</code></td><td>Post a Markov-style learned message built from opted-in channel messages. Requires Manage Messages.</td></tr>
+                <tr><td><code>/generate dialogue</code></td><td>Post a short learned back-and-forth between real members. Requires Manage Messages.</td></tr>
+                <tr><td><code>/generate butthurts</code></td><td>Post a complaint-flavoured b*tthurts line built from learned rants. Requires Manage Messages.</td></tr>
+                <tr><td><code>/generate wipe</code></td><td>Wipe learned messages for a channel or text pattern. Requires Manage Messages.</td></tr>
+                <tr><td><code>/generate delete</code></td><td>Wipe one learned message by Discord message ID. Requires Manage Messages.</td></tr>
+                <tr><td><code>/ignore-me</code></td><td>Opt out of message reading and learned mimicry. Existing learned lines from you are deleted.</td></tr>
+                <tr><td><code>/unignore-me</code></td><td>Allow your messages to be read for learned generation again.</td></tr>
               </tbody>
             </table>
           </div>

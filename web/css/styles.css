@@ -5189,3 +5189,109 @@ input[type="range"].range:active::-webkit-slider-thumb {
     scroll-behavior: auto !important;
   }
 }
+
+/* ============================================================
+   Workspace login gate
+   ============================================================ */
+.app-shell.is-login {
+  display: block;
+  min-height: 100vh;
+}
+.app-shell.is-login .sidebar,
+.app-shell.is-login .sidebar-scrim,
+.app-shell.is-login .topbar {
+  display: none !important;
+}
+.app-shell.is-login .main-shell {
+  margin-left: 0;
+  min-height: 100vh;
+}
+.app-shell.is-login .main {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 32px 20px;
+}
+.login-shell {
+  width: 100%;
+  max-width: 460px;
+}
+.login-card {
+  display: grid;
+  gap: 16px;
+  padding: 34px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-2xl);
+  background:
+    radial-gradient(120% 90% at 0% 0%, var(--accent-soft), transparent 55%),
+    var(--surface-1);
+  box-shadow: var(--shadow-lg);
+}
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.login-brand > div {
+  display: grid;
+  gap: 2px;
+}
+.login-brand strong {
+  font-size: 15px;
+  letter-spacing: 0.06em;
+}
+.login-brand span:not(.brand-mark) {
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.login-card h2 {
+  margin: 6px 0 0;
+  font-size: 26px;
+  letter-spacing: -0.03em;
+}
+.login-copy {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.login-field {
+  display: grid;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.login-field .input {
+  width: 100%;
+  height: 44px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.login-error {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(251, 113, 133, 0.28);
+  border-radius: var(--radius-sm);
+  background: var(--rose-soft);
+  color: var(--rose);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.login-submit {
+  justify-content: center;
+  height: 44px;
+}
+.login-footnote {
+  margin: 0;
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 1.6;
+}

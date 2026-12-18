@@ -6,11 +6,12 @@ async function request(path, options = {}) {
   let response;
   try {
     response = await fetch(path, {
+      credentials: "same-origin",
       ...options,
       headers: { Accept: "application/json", ...(options.headers || {}) },
     });
   } catch (error) {
-    throw new Error("THE FLUSSINATOR can't reach the local server. Is run.py still running?");
+    throw new Error("THE FLUSSINATOR can't reach the workspace server. Is the PC online and the bot still running?");
   }
 
   let body = null;
@@ -27,6 +28,9 @@ async function request(path, options = {}) {
     const failure = new Error(typeof message === "string" ? message : JSON.stringify(message));
     failure.status = response.status;
     failure.body = body;
+    if (response.status === 401 && !options.skipAuthEvent) {
+      window.dispatchEvent(new CustomEvent("flussinator:unauthorized"));
+    }
     throw failure;
   }
 
@@ -34,8 +38,17 @@ async function request(path, options = {}) {
 }
 
 export const api = {
+  authStatus: () => request("/api/auth/status", { skipAuthEvent: true }),
+  login: (password) =>
+    request("/api/auth/login", {
+      method: "POST",
+      skipAuthEvent: true,
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ password }),
+    }),
+  logout: () => request("/api/auth/logout", { method: "POST", skipAuthEvent: true }),
   bootstrap: () => request("/api/bootstrap"),
-  health: () => request("/api/health"),
+  health: () => request("/api/health", { skipAuthEvent: true }),
 
   patchModule: (moduleId, config) =>
     request(`/api/modules/${encodeURIComponent(moduleId)}`, {
