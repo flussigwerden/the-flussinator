@@ -10,6 +10,8 @@ It runs immediately in **demo mode** with realistic sample data, so you can expl
 the whole product before you have a bot token. Add a token and the same UI switches
 to live Discord data.
 
+**Public overview site:** https://flussigwerden.github.io/the-flussinator/
+
 ---
 
 ## Quick start
@@ -196,7 +198,10 @@ landing page, module features, command reference and privacy notes. It reuses th
 control room's theme, fonts and icon, with no build step. The live dashboard is
 **not** part of this site; it stays on your host.
 
-Publish it:
+It is live at **https://flussigwerden.github.io/the-flussinator/** from the public
+GitHub repository **flussigwerden/the-flussinator**.
+
+To publish it again after editing `docs/`:
 
 1. Push this repository to GitHub on the `main` branch.
 2. In the repository, open **Settings → Pages → Build and deployment** and set
