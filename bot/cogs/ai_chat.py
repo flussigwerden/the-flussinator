@@ -1563,7 +1563,7 @@ class AIChat(commands.Cog):
             "locked": locked,
             "corpus_count": corpus_total,
             "optouts": optouts,
-            "read_messages": bool(cfg.get("read_messages")),
+            "read_messages": bool(self.cfg.get("read_messages")),
         }
 
 

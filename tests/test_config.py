@@ -60,3 +60,51 @@ def test_ai_chat_rejects_bad_tone_and_temperature() -> None:
 def test_ai_chat_allows_empty_extra_instructions() -> None:
     cleaned = validate_module_config("ai_chat", {"extra_instructions": ""}, partial=True)
     assert cleaned["extra_instructions"] == ""
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("corpus_retention_days", 0),
+        ("corpus_retention_days", 91),
+        ("auto_generate_interval", 4),
+        ("auto_generate_interval", 501),
+        ("auto_generate_max_per_hour", 0),
+        ("auto_generate_max_per_hour", 31),
+    ],
+)
+def test_learned_generation_bounds_are_enforced(key: str, value: int) -> None:
+    with pytest.raises(ConfigValidationError):
+        validate_module_config("ai_chat", {key: value}, partial=True)
+
+
+def test_learned_generation_enums_and_lists_validate() -> None:
+    with pytest.raises(ConfigValidationError):
+        validate_module_config("ai_chat", {"auto_generate_backend": "magic"}, partial=True)
+    with pytest.raises(ConfigValidationError):
+        validate_module_config("ai_chat", {"read_channels": "general"}, partial=True)
+    with pytest.raises(ConfigValidationError):
+        validate_module_config(
+            "ai_chat", {"read_filter_words": [f"word{i}" for i in range(101)]}, partial=True
+        )
+    cleaned = validate_module_config(
+        "ai_chat",
+        {
+            "read_messages": True,
+            "read_channels": ["10", "general"],
+            "read_filter_words": ["spoilers", "leak"],
+            "corpus_retention_days": 30,
+            "auto_generate_enabled": True,
+            "auto_generate_interval": 25,
+            "auto_generate_randomize": True,
+            "auto_generate_backend": "hybrid",
+            "auto_generate_max_per_hour": 6,
+            "strip_mentions": True,
+            "strip_links": False,
+            "locale": "en",
+        },
+        partial=True,
+    )
+    assert cleaned["read_channels"] == ["10", "general"]
+    assert cleaned["strip_links"] is False
+    assert cleaned["auto_generate_backend"] == "hybrid"
