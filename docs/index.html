@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="description" content="THE FLUSSINATOR is a private, self-hosted Discord bot and control room with moderation, engagement, support and a reply-aware resident AI." />
+  <meta property="og:title" content="THE FLUSSINATOR — your server, in perfect formation." />
+  <meta property="og:description" content="A private Discord control room with 12 modules, adaptive AI chat and member-controlled memory." />
+  <meta property="og:type" content="website" />
+  <title>THE FLUSSINATOR · Overview</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="stylesheet" href="assets/styles.css" />
+  <script>
+    try {
+      const saved = localStorage.getItem("flussinator-site-theme");
+      if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+    } catch (error) {}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="nav" data-nav>
+    <div class="wrap nav-inner">
+      <a class="brand" href="index.html" aria-label="THE FLUSSINATOR home">
+        <img class="brand-mark" src="assets/favicon.svg" alt="" width="38" height="38" />
+        <span class="brand-copy">
+          <span class="brand-name">THE FLUSSINATOR.</span>
+          <span class="brand-sub">Private control room</span>
+        </span>
+      </a>
+
+      <nav class="nav-links" data-nav-links aria-label="Main navigation">
+        <a class="nav-link" href="index.html" aria-current="page">Overview</a>
+        <a class="nav-link" href="features.html">Features</a>
+        <a class="nav-link" href="commands.html">Commands</a>
+        <a class="nav-link" href="privacy.html">Privacy</a>
+      </nav>
+
+      <div class="nav-actions">
+        <button class="icon-button" type="button" data-theme-toggle aria-label="Switch to light theme"></button>
+        <button class="icon-button nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-label="Open navigation">
+          <span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="kicker">Private Discord bot · self-hosted</p>
+          <h1>Your server, in <span class="gradient-text">perfect formation.</span></h1>
+          <p class="lede">
+            THE FLUSSINATOR is a Discord bot and a calm, fast control room for running it.
+            Moderation, engagement, support and a resident AI with a real personality — all in one private deployment.
+          </p>
+          <div class="btn-row">
+            <a class="button button-primary" href="features.html">
+              Explore the modules
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+            </a>
+            <a class="button button-ghost" href="privacy.html">How privacy works</a>
+          </div>
+          <div class="hero-meta">
+            <span class="badge badge-live">Online 24/7</span>
+            <span class="badge">No login wall</span>
+            <span class="badge">Single-owner build</span>
+          </div>
+          <div class="hero-stats" aria-label="At a glance">
+            <div class="stat"><span class="stat-value">12</span><span class="stat-label">Modules</span></div>
+            <div class="stat"><span class="stat-value">24</span><span class="stat-label">Slash commands</span></div>
+            <div class="stat"><span class="stat-value">1</span><span class="stat-label">Resident AI</span></div>
+            <div class="stat"><span class="stat-value">0</span><span class="stat-label">Accounts</span></div>
+          </div>
+        </div>
+
+        <div class="dash" role="img" aria-label="Preview of THE FLUSSINATOR control room showing modules and a live AI chat reply">
+          <div class="dash-top">
+            <div class="dash-dots"><span></span><span></span><span></span></div>
+            <span class="dash-title">THE FLUSSINATOR · control room</span>
+            <span class="badge badge-live">Live</span>
+          </div>
+          <div class="dash-body">
+            <aside class="dash-side" aria-hidden="true">
+              <div class="dash-brand"><i></i> THE FLUSSINATOR.</div>
+              <div class="dash-nav-item is-active">Overview</div>
+              <div class="dash-nav-item">Activity</div>
+              <div class="dash-nav-item">Moderation</div>
+              <div class="dash-nav-item">AutoMod</div>
+              <div class="dash-nav-item">Logs</div>
+              <div class="dash-nav-item">Welcome</div>
+              <div class="dash-nav-item">Leveling</div>
+              <div class="dash-nav-item">Roles</div>
+              <div class="dash-nav-item">Embeds</div>
+              <div class="dash-nav-item">Tickets</div>
+              <div class="dash-nav-item">AI Chat</div>
+            </aside>
+            <div class="dash-main" aria-hidden="true">
+              <div class="dash-kpis">
+                <div class="dash-kpi"><small>Modules</small><b>12<em>active</em></b></div>
+                <div class="dash-kpi"><small>Commands</small><b>24<em>synced</em></b></div>
+                <div class="dash-kpi"><small>Latency</small><b>129<em>ms</em></b></div>
+              </div>
+              <div class="dash-row"><div><strong>Moderation</strong><span>Warnings, timeouts, kicks and channel controls</span></div><i class="dash-toggle"></i></div>
+              <div class="dash-row"><div><strong>AI Chat</strong><span>Reply-aware chat, adaptive pacing, member-controlled memory</span></div><i class="dash-toggle"></i></div>
+              <div class="dash-row"><div><strong>AutoMod</strong><span>Invites, links, mentions, caps and spam filters</span></div><i class="dash-toggle"></i></div>
+              <div class="dash-chat">
+                <div class="dash-chat-head"><span># general</span><span>Live preview</span></div>
+                <div class="dash-msg">
+                  <span class="dash-avatar bot">TF</span>
+                  <p><b>THE FLUSSINATOR.</b><span class="bot-tag">BOT</span><br />pineapple on pizza is a crime against texture. i said what i said.</p>
+                </div>
+                <div class="dash-msg">
+                  <span class="dash-avatar">MI</span>
+                  <p><b>Mika</b><br />okay but have you actually tried it with jalapeños?</p>
+                </div>
+                <div class="dash-msg">
+                  <span class="dash-avatar bot">TF</span>
+                  <p><b>THE FLUSSINATOR.</b><span class="bot-tag">BOT</span><br />...fine, that one i'd eat. don't make it a habit.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          <span class="dash-glow"></span>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap"><div class="divider"></div></div>
+
+    <section class="section" id="modules">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="kicker">The toolkit</p>
+            <h2>One control room.<br />Twelve jobs handled.</h2>
+          </div>
+          <p>
+            Every module gets its own settings page, live Discord-style preview and toggle.
+            Configure it, test it, then leave it running.
+          </p>
+        </div>
+
+        <div class="module-grid">
+          <article class="module-card reveal">
+            <div class="module-index"><span>01</span><i></i></div>
+            <h3>Moderation</h3>
+            <p>Warn, timeout, kick, ban and bulk clear. Warning thresholds escalate automatically with logged reasons.</p>
+            <span class="module-meta">Protection</span>
+          </article>
+          <article class="module-card reveal">
+            <div class="module-index"><span>02</span><i></i></div>
+            <h3>AutoMod</h3>
+            <p>Invite, link, mention, caps, bad-word and spam filters with delete, warn or timeout actions and exemptions.</p>
+            <span class="module-meta">Protection</span>
+          </article>
+          <article class="module-card reveal">
+            <div class="module-index"><span>03</span><i></i></div>
+            <h3>Server Logs</h3>
+            <p>Messages, members, moderation, roles, voice and server events routed into a clean staff log channel.</p>
+            <span class="module-meta">Protection</span>
+          </article>
+          <article class="module-card reveal">
+            <div class="module-index"><span>04</span><i></i></div>
+            <h3>Welcome</h3>
+            <p>Join and leave messages, optional embeds, auto-role assignment and a friendly greeting DM.</p>
+            <span class="module-meta">Engagement</span>
+          </article>
+          <article class="module-card reveal">
+            <div class="module-index"><span>05</span><i></i></div>
+            <h3>Leveling</h3>
+            <p>Message XP with cooldowns, rank cards, leaderboards, level-up announcements and role rewards.</p>
+            <span class="module-meta">Engagement</span>
+          </article>
+          <article class="module-card reveal">
+            <div class="module-index"><span>06</span><i></i></div>
+            <h3>Roles &amp; Reaction Roles</h3>
+            <p>Reaction menus and self-assignable role lists so members can pick their own roles.</p>
+            <span class="module-meta">Engagement</span>
+          </article>
+          <article class="module-card reveal">
+            <div class="module-index"><span>07</span><i></i></div>
+            <h3>Custom Commands</h3>
+            <p>Prefix commands with text or embed responses, placeholders and per-command permissions.</p>
+            <span class="module-meta">Engagement</span>
+          </article>
+          <article class="module-card reveal">
+            <div class="module-index"><span>08</span><i></i></div>
+            <h3>Embeds</h3>
+            <p>A small Embed Studio for composing announcements and posting them to a channel of your choice.</p>
+            <span class="module-meta">Engagement</span>
+          </article>
+          <article class="module-card reveal">
+            <div class="module-index"><span>09</span><i></i></div>
+            <h3>Tickets</h3>
+            <p>A button panel that opens private support channels, pings staff and logs transcripts to a staff channel.</p>
+            <span class="module-meta">Support</span>
+          </article>
+          <article class="module-card reveal">
+            <div class="module-index"><span>10</span><i></i></div>
+            <h3>Temp Voice</h3>
+            <p>A join-to-create voice hub that spawns personal rooms and cleans them up when everyone leaves.</p>
+            <span class="module-meta">Support</span>
+          </article>
+          <article class="module-card reveal">
+            <div class="module-index"><span>11</span><i></i></div>
+            <h3>Utility &amp; Info</h3>
+            <p>Help, ping, bot info, server info, user info and avatars, plus prefix and emoji settings.</p>
+            <span class="module-meta">Core</span>
+          </article>
+          <article class="module-card ai reveal">
+            <div class="module-index"><span>12</span><i></i></div>
+            <h3>AI Chat</h3>
+            <p>A dry, lowercase resident AI that reads the room, replies to replies, learns channel rhythm and lets members control what it remembers.</p>
+            <span class="module-meta">Intelligence</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="ai-chat">
+      <div class="wrap split">
+        <div>
+          <p class="kicker">AI Chat</p>
+          <h2>A regular with a personality. Not a support bot.</h2>
+          <p class="lede">
+            THE FLUSSINATOR has a fixed, dry, sarcastic voice and reads the room before it opens its mouth.
+            It keeps short-term context in memory, writes only durable notes to long-term memory, and stays quiet when the channel is slow.
+          </p>
+          <div class="feature-list">
+            <div class="feature">
+              <span class="feature-icon">↩</span>
+              <div>
+                <h4>Understands Discord replies</h4>
+                <p>When someone replies directly to one of its messages, it pulls in the quoted message and answers as the next turn in that thread — matching their tone back.</p>
+              </div>
+            </div>
+            <div class="feature">
+              <span class="feature-icon">~</span>
+              <div>
+                <h4>Adaptive auto-chat</h4>
+                <p>Learns each channel's typical message length, emoji use, active hours and pace. It joins rolling conversations at a capped rate and never floods a quiet chat.</p>
+              </div>
+            </div>
+            <div class="feature">
+              <span class="feature-icon">◎</span>
+              <div>
+                <h4>Member-controlled memory</h4>
+                <p>Members can review, forget or opt out of stored notes at any time. Sensitive details are excluded and identifiers are scrubbed before anything is stored.</p>
+              </div>
+            </div>
+            <div class="feature">
+              <span class="feature-icon">#</span>
+              <div>
+                <h4>Channel locks</h4>
+                <p>Staff can lock AI chat out of any channel. Locks persist across restarts and override mentions, direct asks and ambient auto-chat.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="chat-card reveal" aria-label="Example Discord reply conversation">
+          <div class="chat-head">
+            <span class="chat-channel">general</span>
+            <span class="chat-tag">Reply-aware</span>
+          </div>
+          <div class="chat-body">
+            <div class="chat-message">
+              <span class="chat-avatar bot">TF</span>
+              <div>
+                <div class="chat-author">THE FLUSSINATOR. <span class="bot-tag">BOT</span> <time>21:04</time></div>
+                <p class="chat-text">pineapple on pizza is a crime against texture. i said what i said.</p>
+              </div>
+            </div>
+            <div class="chat-message">
+              <span class="chat-avatar">MI</span>
+              <div>
+                <div class="chat-author">Mika <time>21:05</time></div>
+                <div class="reply-quote"><strong>↩ THE FLUSSINATOR.</strong> pineapple on pizza is a crime against texture. i said what i said.</div>
+                <p class="chat-text">okay but have you actually tried it with jalapeños?</p>
+              </div>
+            </div>
+            <div class="chat-message">
+              <span class="chat-avatar bot">TF</span>
+              <div>
+                <div class="chat-author">THE FLUSSINATOR. <span class="bot-tag">BOT</span> <time>21:05</time></div>
+                <div class="reply-quote"><strong>↩ Mika</strong> okay but have you actually tried it with jalapeños?</div>
+                <p class="chat-text">...fine, that one i'd eat. don't make it a habit.</p>
+              </div>
+            </div>
+          </div>
+          <div class="chat-caption">Quoted reply + tone matching + short-term channel context</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tight" id="privacy">
+      <div class="wrap">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Privacy by design</p>
+            <h2>Quiet where it matters.</h2>
+          </div>
+          <p>
+            The bot is private and single-owner. There is no account system or login wall on this overview site, and the live control room stays on your host.
+          </p>
+        </div>
+        <div class="privacy-grid">
+          <article class="privacy-card reveal">
+            <span class="mono">Short-term</span>
+            <h3>Context lives in RAM</h3>
+            <p>Recent channel conversation is held in memory only and disappears on restart. It is never written as a transcript.</p>
+          </article>
+          <article class="privacy-card reveal">
+            <span class="mono">Long-term</span>
+            <h3>Notes, not logs</h3>
+            <p>Memory stores only durable preferences, hobbies and running jokes in SQLite. Sensitive details are excluded and identifiers scrubbed.</p>
+          </article>
+          <article class="privacy-card reveal">
+            <span class="mono">Control</span>
+            <h3>Members stay in charge</h3>
+            <p><code>/memory view</code>, <code>/memory forget</code> and <code>/memory optout</code> always work. Opting out wipes existing notes and blocks new ones.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="cta reveal">
+          <div>
+            <p class="kicker">Private by default</p>
+            <h2>Built for one server. Ready around the clock.</h2>
+            <p>Automatic restart, self-hosted control and a static overview site that can live on GitHub Pages without exposing the live dashboard.</p>
+          </div>
+          <div class="btn-row">
+            <a class="button button-primary" href="commands.html">Browse commands</a>
+            <a class="button button-ghost" href="privacy.html">Read the privacy notes</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <div class="footer-brand">
+          <img src="assets/favicon.svg" alt="" width="24" height="24" />
+          <span><strong>THE FLUSSINATOR.</strong> · your server, in perfect formation.</span>
+        </div>
+        <p class="footer-note">© <span data-year>2026</span> THE FLUSSINATOR · private deployment · overview site</p>
+      </div>
+      <div class="footer-links">
+        <a href="index.html">Overview</a>
+        <a href="features.html">Features</a>
+        <a href="commands.html">Commands</a>
+        <a href="privacy.html">Privacy</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="assets/site.js" defer></script>
+</body>
+</html>

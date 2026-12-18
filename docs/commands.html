@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="description" content="Slash and prefix command reference for THE FLUSSINATOR Discord bot." />
+  <title>THE FLUSSINATOR · Commands</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="stylesheet" href="assets/styles.css" />
+  <script>
+    try {
+      const saved = localStorage.getItem("flussinator-site-theme");
+      if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+    } catch (error) {}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="nav" data-nav>
+    <div class="wrap nav-inner">
+      <a class="brand" href="index.html" aria-label="THE FLUSSINATOR home">
+        <img class="brand-mark" src="assets/favicon.svg" alt="" width="38" height="38" />
+        <span class="brand-copy">
+          <span class="brand-name">THE FLUSSINATOR.</span>
+          <span class="brand-sub">Private control room</span>
+        </span>
+      </a>
+      <nav class="nav-links" data-nav-links aria-label="Main navigation">
+        <a class="nav-link" href="index.html">Overview</a>
+        <a class="nav-link" href="features.html">Features</a>
+        <a class="nav-link" href="commands.html" aria-current="page">Commands</a>
+        <a class="nav-link" href="privacy.html">Privacy</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="icon-button" type="button" data-theme-toggle aria-label="Switch to light theme"></button>
+        <button class="icon-button nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-label="Open navigation">
+          <span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="wrap">
+        <div class="breadcrumb"><a href="index.html">Overview</a><span>/</span>Commands</div>
+        <p class="kicker">Command reference</p>
+        <h1>Everything you can ask it to do.</h1>
+        <p class="lede">
+          Slash commands are synced to the home server on startup. Most also work as prefix
+          commands with <code>!</code> unless prefix commands are disabled in Utility &amp; Info.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="callout">
+          <strong>Private server, no login needed:</strong> permissions are handled by Discord roles.
+          Hidden or locked channels stay hidden from the bot too.
+        </div>
+
+        <div class="command-group">
+          <h3>Moderation &amp; safety</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+              <tbody>
+                <tr><td><code>/warn</code></td><td>Warn a member and log the reason. Escalates automatically when thresholds are configured.</td></tr>
+                <tr><td><code>/warnings</code></td><td>List a member's active warnings.</td></tr>
+                <tr><td><code>/clearwarnings</code></td><td>Clear every warning on a member.</td></tr>
+                <tr><td><code>/timeout</code></td><td>Temporarily mute a member for a set duration.</td></tr>
+                <tr><td><code>/kick</code></td><td>Remove a member from the server and log it.</td></tr>
+                <tr><td><code>/ban</code></td><td>Ban a member from the server and log the reason.</td></tr>
+                <tr><td><code>/clear</code></td><td>Bulk-delete recent messages in the current channel.</td></tr>
+                <tr><td><code>/slowmode</code></td><td>Set (or clear) the channel slowmode delay.</td></tr>
+                <tr><td><code>/lock</code></td><td>Make a channel read-only for @everyone.</td></tr>
+                <tr><td><code>/unlock</code></td><td>Restore sending permissions in a locked channel.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="command-group">
+          <h3>Engagement</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+              <tbody>
+                <tr><td><code>/rank</code></td><td>Show your level, XP progress and message count (or another member's).</td></tr>
+                <tr><td><code>/leaderboard</code></td><td>See the most active members in the server.</td></tr>
+                <tr><td><code>/role list</code></td><td>Show the roles you can assign yourself.</td></tr>
+                <tr><td><code>/role add</code></td><td>Give yourself an assignable role.</td></tr>
+                <tr><td><code>/role remove</code></td><td>Remove an assignable role from yourself.</td></tr>
+                <tr><td><code>/embed</code></td><td>Open the Embed Studio to compose and post a polished embed here.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="command-group">
+          <h3>Support</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+              <tbody>
+                <tr><td><code>/ticket-panel</code></td><td>Post THE FLUSSINATOR's ticket button panel in the configured support channel.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="command-group" id="ai">
+          <h3>AI Chat</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+              <tbody>
+                <tr><td><code>/ask</code></td><td>Ask THE FLUSSINATOR something directly. Also works as <code>!ask</code>.</td></tr>
+                <tr><td><code>/memory view</code></td><td>Show the notes THE FLUSSINATOR keeps about you.</td></tr>
+                <tr><td><code>/memory forget</code></td><td>Delete every stored note about you.</td></tr>
+                <tr><td><code>/memory optout</code></td><td>Opt out of long-term memory. Existing notes are wiped and new ones are never stored.</td></tr>
+                <tr><td><code>/memory optin</code></td><td>Allow long-term memory notes about you again.</td></tr>
+                <tr><td><code>/ai lock</code></td><td>Mute AI chat in a channel. Requires Manage Channels. Also <code>!ai lock #channel</code>.</td></tr>
+                <tr><td><code>/ai unlock</code></td><td>Let AI chat speak in a locked channel again. Requires Manage Channels.</td></tr>
+                <tr><td><code>/ai status</code></td><td>Show AI chat settings and the channels currently locked.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="command-group">
+          <h3>Utility &amp; info</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+              <tbody>
+                <tr><td><code>/help</code></td><td>Command guide grouped by module.</td></tr>
+                <tr><td><code>/ping</code></td><td>Check the bot's gateway latency.</td></tr>
+                <tr><td><code>/botinfo</code></td><td>Version, uptime, library and shard details.</td></tr>
+                <tr><td><code>/serverinfo</code></td><td>Server details, member counts and boosts.</td></tr>
+                <tr><td><code>/userinfo</code></td><td>Inspect a member's account and roles.</td></tr>
+                <tr><td><code>/avatar</code></td><td>Show a member's avatar.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="callout" style="margin-top: 34px">
+          <strong>Replies to the bot:</strong> a Discord reply to one of THE FLUSSINATOR's messages counts as a direct
+          conversation — no mention needed. The bot reads the quoted message and answers in the same thread.
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-tight">
+      <div class="wrap">
+        <div class="cta reveal">
+          <div>
+            <p class="kicker">Next</p>
+            <h2>Know what it remembers.</h2>
+            <p>Memory, privacy, retention and the rules the AI always follows.</p>
+          </div>
+          <div class="btn-row">
+            <a class="button button-primary" href="privacy.html">Privacy notes</a>
+            <a class="button button-ghost" href="features.html">Features</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <div class="footer-brand">
+          <img src="assets/favicon.svg" alt="" width="24" height="24" />
+          <span><strong>THE FLUSSINATOR.</strong> · your server, in perfect formation.</span>
+        </div>
+        <p class="footer-note">© <span data-year>2026</span> THE FLUSSINATOR · private deployment · overview site</p>
+      </div>
+      <div class="footer-links">
+        <a href="index.html">Overview</a>
+        <a href="features.html">Features</a>
+        <a href="commands.html">Commands</a>
+        <a href="privacy.html">Privacy</a>
+      </div>
+    </div>
+  </footer>
+  <script src="assets/site.js" defer></script>
+</body>
+</html>

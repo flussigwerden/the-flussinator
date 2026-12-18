@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="description" content="How THE FLUSSINATOR handles privacy, short-term context, long-term memory, retention and member controls." />
+  <title>THE FLUSSINATOR · Privacy</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="stylesheet" href="assets/styles.css" />
+  <script>
+    try {
+      const saved = localStorage.getItem("flussinator-site-theme");
+      if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+    } catch (error) {}
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="nav" data-nav>
+    <div class="wrap nav-inner">
+      <a class="brand" href="index.html" aria-label="THE FLUSSINATOR home">
+        <img class="brand-mark" src="assets/favicon.svg" alt="" width="38" height="38" />
+        <span class="brand-copy">
+          <span class="brand-name">THE FLUSSINATOR.</span>
+          <span class="brand-sub">Private control room</span>
+        </span>
+      </a>
+      <nav class="nav-links" data-nav-links aria-label="Main navigation">
+        <a class="nav-link" href="index.html">Overview</a>
+        <a class="nav-link" href="features.html">Features</a>
+        <a class="nav-link" href="commands.html">Commands</a>
+        <a class="nav-link" href="privacy.html" aria-current="page">Privacy</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="icon-button" type="button" data-theme-toggle aria-label="Switch to light theme"></button>
+        <button class="icon-button nav-toggle" type="button" data-nav-toggle aria-expanded="false" aria-label="Open navigation">
+          <span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="wrap">
+        <div class="breadcrumb"><a href="index.html">Overview</a><span>/</span>Privacy</div>
+        <p class="kicker">Private deployment · no accounts</p>
+        <h1>Quiet where it matters.</h1>
+        <p class="lede">
+          THE FLUSSINATOR is built for a single private server. It does not run a login system,
+          it does not sell data, and it keeps the smallest amount of conversation state needed to be useful.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap prose">
+        <h2 style="margin-top: 0">What stays in memory</h2>
+
+        <div class="feature-grid">
+          <article class="feature-block">
+            <h3>Short-term context</h3>
+            <p>Recent messages per channel are held in RAM only. They are used to follow the current conversation, then vanish on restart. They are never written to disk as a transcript.</p>
+          </article>
+          <article class="feature-block">
+            <h3>Long-term notes</h3>
+            <p>Only durable facts worth carrying into a future chat — preferences, hobbies, ongoing projects and running jokes — can be written to SQLite with a retention date.</p>
+          </article>
+          <article class="feature-block">
+            <h3>Behaviour aggregates</h3>
+            <p>Auto-chat stores counters for message length, emoji use and active hours per channel. These are aggregate numbers only; message text is never stored with them.</p>
+          </article>
+          <article class="feature-block">
+            <h3>Channel locks</h3>
+            <p>A lock is just a guild and channel ID in SQLite. It persists across restarts so muted channels stay muted until staff unlock them.</p>
+          </article>
+        </div>
+
+        <h2>What is never intentionally stored</h2>
+        <p>
+          Memory extraction is written to skip sensitive details such as health, mental health,
+          sexuality, religion, politics, finances, addresses, phone numbers, emails, real names
+          and anything that could identify or harm someone. Before a note is written, obvious
+          identifiers are scrubbed and notes are capped at a few short items.
+        </p>
+
+        <div class="callout">
+          <strong>No full transcripts:</strong> the system prompt's ground rules forbid keeping whole
+          conversations, and memory extraction only keeps short durable notes. The full transcript
+          of a channel is not stored in the bot's database.
+        </div>
+
+        <h2>Members stay in control</h2>
+        <p>These commands always work, even if long-term memory is turned off later:</p>
+        <ul>
+          <li><code>/memory view</code> — see the notes stored about you.</li>
+          <li><code>/memory forget</code> — delete every note about you.</li>
+          <li><code>/memory optout</code> — stop new notes and wipe existing ones.</li>
+          <li><code>/memory optin</code> — allow notes about you again.</li>
+        </ul>
+        <p>
+          Memory notes expire automatically after the configured retention window (90 days by default).
+          The dashboard also has a <strong>Clear all memory</strong> button for the whole server.
+        </p>
+
+        <h2>AI requests and providers</h2>
+        <p>
+          Replies are generated through an OpenAI-compatible chat-completions provider. The bot sends
+          the system prompt, the recent channel context, the current message and any relevant memory
+          notes for that member to the configured provider. Provider-side data handling is governed by
+          that provider's own terms; use a local model if you want all generation to stay on your machine.
+        </p>
+
+        <h2>This overview site</h2>
+        <p>
+          This website is a static overview hosted from GitHub. It has no login, collects no accounts
+          and does not connect to the live bot. The live control room stays on its own host and is
+          never exposed through this site. The bot itself is private to its server.
+        </p>
+
+        <h2>Safety rules the AI always follows</h2>
+        <ul>
+          <li>No slurs, hate speech, sexual content involving minors or targeted harassment.</li>
+          <li>No mocking, provoking or piling on someone who is in distress; crisis situations drop the persona and point to real support.</li>
+          <li>No sharing private information, doxxing or instructions for harming people.</li>
+          <li>Built-in ground rules come last in the system prompt and override conflicting persona text.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section section-tight">
+      <div class="wrap">
+        <div class="cta reveal">
+          <div>
+            <p class="kicker">Next</p>
+            <h2>See what it can do.</h2>
+            <p>Twelve modules and one resident AI, all wired to the live bot.</p>
+          </div>
+          <div class="btn-row">
+            <a class="button button-primary" href="features.html">Features</a>
+            <a class="button button-ghost" href="commands.html">Commands</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <div>
+        <div class="footer-brand">
+          <img src="assets/favicon.svg" alt="" width="24" height="24" />
+          <span><strong>THE FLUSSINATOR.</strong> · your server, in perfect formation.</span>
+        </div>
+        <p class="footer-note">© <span data-year>2026</span> THE FLUSSINATOR · private deployment · overview site</p>
+      </div>
+      <div class="footer-links">
+        <a href="index.html">Overview</a>
+        <a href="features.html">Features</a>
+        <a href="commands.html">Commands</a>
+        <a href="privacy.html">Privacy</a>
+      </div>
+    </div>
+  </footer>
+  <script src="assets/site.js" defer></script>
+</body>
+</html>

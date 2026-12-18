@@ -1,0 +1,27 @@
+services:
+  flussinator:
+    build: .
+    container_name: flussinator
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      KESTREL_DATA_DIR: /data
+      KESTREL_HOST: 0.0.0.0
+      KESTREL_PORT: "8000"
+    ports:
+      # Bound to localhost on the host. Put it behind a private tunnel/reverse proxy
+      # if you need to reach the dashboard from another machine.
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 25s

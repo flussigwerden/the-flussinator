@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="description" content="THE FLUSSINATOR — a calm, powerful control room for your Discord server." />
+  <title>THE FLUSSINATOR · Control room</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/static/css/styles.css" />
+  <script>
+    try {
+      const saved = localStorage.getItem("kestrel-theme");
+      if (saved === "light" || saved === "dark") {
+        document.documentElement.dataset.theme = saved;
+      }
+    } catch (error) {
+      /* localStorage can be unavailable in private windows */
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell" id="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="THE FLUSSINATOR navigation"></aside>
+    <div class="sidebar-scrim" id="sidebar-scrim" aria-hidden="true"></div>
+    <div class="main-shell">
+      <header class="topbar" id="topbar"></header>
+      <main class="main" id="view" tabindex="-1">
+        <div class="boot-splash" role="status" aria-live="polite">
+          <svg class="brand-mark" width="52" height="52" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect width="64" height="64" rx="18" fill="url(#boot-mark)"></rect>
+            <path d="M16 43 32 13l16 30-8.7-4.8L32 50l-7.3-11.8L16 43Z" fill="#0A1117"></path>
+            <circle cx="32" cy="31" r="2.6" fill="#C8F56A"></circle>
+            <defs>
+              <linearGradient id="boot-mark" x1="10" y1="6" x2="54" y2="60" gradientUnits="userSpaceOnUse">
+                <stop stop-color="#DBFF8C"></stop>
+                <stop offset="1" stop-color="#A9E443"></stop>
+              </linearGradient>
+            </defs>
+          </svg>
+          <span>Opening the control room</span>
+          <span class="boot-bar"><span></span></span>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal-root" id="modal-root"></div>
+  <div class="toast-root" id="toast-root" aria-live="polite" aria-atomic="false"></div>
+
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>
