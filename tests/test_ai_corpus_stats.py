@@ -56,6 +56,11 @@ def make_cog(**overrides):
     return cog, cfg
 
 
+def test_ai_reply_clean_enforces_lowercase_and_strips_prefix() -> None:
+    assert AIChat._clean("THE FLUSSINATOR: Sure, it works.\n\n\n\nDone.") == "sure, it works.\n\ndone."
+    assert AIChat._clean('  "It Works Fine."  ') == "it works fine."
+
+
 def test_memory_stats_reports_locks_corpus_and_reading_state() -> None:
     cog, _cfg = make_cog(read_messages=True)
     stats = asyncio.run(cog.memory_stats(FakeGuild()))

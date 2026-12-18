@@ -702,6 +702,8 @@ class AIChat(commands.Cog):
         cleaned = (text or "").strip()
         cleaned = HISTORY_PREFIX_RE.sub("", cleaned)
         cleaned = cleaned.strip().strip('"').strip("“”")
+        # The persona is lowercase-only. Enforce it even when the model forgets.
+        cleaned = cleaned.lower()
         cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
         return cleaned[:MAX_REPLY]
 
