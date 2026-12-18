@@ -56,6 +56,8 @@ GENERATION_MIN_GAP_SECONDS = 45.0
 GENERATION_WINDOW_SECONDS = 3600.0
 GENERATION_MIN_CORPUS = 3
 DIALOGUE_MAX_LINES = 8
+CLARIFY_FALLBACK = "wait, i think i lost the thread there. can you clarify what you meant?"
+FAILURE_NOTICE_INTERVAL = 300.0
 
 
 class AIChat(commands.Cog):
@@ -71,7 +73,7 @@ class AIChat(commands.Cog):
         self._bot_messages: dict[tuple[int, int], str] = {}
         self._cooldowns: dict[tuple[int, int], float] = {}
         self._extract_counter: dict[tuple[int, int], int] = defaultdict(int)
-        self._warned_channels: set[int] = set()
+        self._warned_channels: dict[int, float] = {}
         self._last_purge: dict[int, float] = {}
         self.tracker = BehaviorTracker()
         self._obs_buffer: dict[tuple[int, int, str, int], list[int]] = {}
@@ -688,14 +690,6 @@ class AIChat(commands.Cog):
         last = self._cooldowns.get((guild_id, user_id), 0.0)
         return max(0.0, seconds - (time.monotonic() - last))
 
-    def _cooldown_ok(self, message: discord.Message, cfg: dict[str, Any]) -> bool:
-        seconds = max(0, int(cfg.get("cooldown_seconds") or 0))
-        key = (message.guild.id, message.author.id)  # type: ignore[union-attr]
-        if self._cooldown_remaining(key[0], key[1], seconds) > 0:
-            return False
-        self._cooldowns[key] = time.monotonic()
-        return True
-
     # -------------------------------------------------------------- replies
     @staticmethod
     def _clean(text: str) -> str:
@@ -710,6 +704,22 @@ class AIChat(commands.Cog):
     @staticmethod
     def _is_skip(text: str) -> bool:
         return bool(SKIP_RE.fullmatch((text or "").strip()))
+
+    @classmethod
+    def _needs_reply_retry(cls, text: str, history: list[dict[str, str]]) -> bool:
+        """Reject empty, one-word, stray-token and repeated replies."""
+        cleaned = (text or "").strip()
+        if not cleaned or cls._is_skip(cleaned):
+            return True
+        words = re.findall(r"[a-z0-9']+", cleaned.lower())
+        letters = sum(1 for char in cleaned if char.isalpha())
+        if len(words) < 2 or letters < 8:
+            return True
+        for entry in reversed(history):
+            if entry.get("role") == "assistant":
+                previous = str(entry.get("content") or "").strip().lower()
+                return bool(previous) and cleaned.lower() == previous
+        return False
 
     def _strip_mention(self, message: discord.Message) -> str:
         content = message.content or ""
@@ -745,9 +755,11 @@ class AIChat(commands.Cog):
 
     async def _note_failure(self, message: discord.Message, error: AIError) -> None:
         channel_id = message.channel.id
-        if channel_id in self._warned_channels:
+        now = time.monotonic()
+        last = self._warned_channels.get(channel_id, 0.0)
+        if now - last < FAILURE_NOTICE_INTERVAL:
             return
-        self._warned_channels.add(channel_id)
+        self._warned_channels[channel_id] = now
         provider = provider_config()
         if not provider.configured:
             text = (
@@ -905,8 +917,9 @@ class AIChat(commands.Cog):
         self._trim_history(history, cfg)
 
         if direct:
-            if not self._cooldown_ok(message, cfg):
-                return
+            # Never silently drop a direct mention or reply. The /ask cooldown
+            # does not apply here: if someone keeps talking to the bot, it keeps
+            # answering until they stop.
             await self._reply(
                 message,
                 guild,
@@ -983,29 +996,71 @@ class AIChat(commands.Cog):
         temperature = float(cfg.get("temperature") or 0.85)
         max_tokens = reply_token_budget(style["target_chars"], int(cfg.get("max_tokens") or 220))
 
-        try:
+        async def call_model(conversation: list[dict[str, str]]) -> str:
             if cfg.get("typing_indicator", True):
                 async with message.channel.typing():
-                    raw_reply = await self.client.complete(
-                        messages, model=model, temperature=temperature, max_tokens=max_tokens
+                    return await self.client.complete(
+                        conversation, model=model, temperature=temperature, max_tokens=max_tokens
                     )
-            else:
-                raw_reply = await self.client.complete(
-                    messages, model=model, temperature=temperature, max_tokens=max_tokens
-                )
-        except AIError as exc:
-            log.warning("AI reply failed in %s: %s", message.channel.id, exc)
-            if not ambient:
-                await self._note_failure(message, exc)
-            return
+            return await self.client.complete(
+                conversation, model=model, temperature=temperature, max_tokens=max_tokens
+            )
 
-        reply = self._clean(raw_reply)
-        if ambient and (not reply or self._is_skip(reply)):
-            # Count the skipped attempt so the bot doesn't hover over the same chat.
-            self.tracker.note_bot_message(guild.id, message.channel.id, ambient=True)
-            return
-        if not reply:
-            return
+        reply: str | None = None
+        request_messages = messages
+        last_error: AIError | None = None
+        saw_degenerate = False
+        for attempt in range(2):
+            try:
+                raw_reply = await call_model(request_messages)
+            except AIError as exc:
+                last_error = exc
+                log.warning(
+                    "AI reply failed in %s (attempt %s/2): %s",
+                    message.channel.id,
+                    attempt + 1,
+                    exc,
+                )
+                if ambient or attempt == 1:
+                    break
+                continue
+            last_error = None
+            candidate = self._clean(raw_reply)
+            if ambient and (not candidate or self._is_skip(candidate)):
+                reply = None
+                break
+            if not self._needs_reply_retry(candidate, history):
+                reply = candidate
+                break
+            saw_degenerate = True
+            if attempt == 1:
+                reply = None
+                break
+            request_messages = [
+                *messages,
+                {"role": "assistant", "content": candidate or "(empty)"},
+                {
+                    "role": "user",
+                    "content": (
+                        "(that draft was empty, too short, repetitive or didn't answer them. "
+                        "Write a complete natural reply of at least one full sentence. "
+                        "If you are confused or unsure what they meant, ask one short clarifying question.)"
+                    ),
+                },
+            ]
+
+        if reply is None:
+            if ambient:
+                if last_error is None:
+                    # Count the skipped attempt so the bot doesn't hover over the same chat.
+                    self.tracker.note_bot_message(guild.id, message.channel.id, ambient=True)
+                return
+            if saw_degenerate or last_error is None:
+                # Keep the conversation alive in character instead of going silent.
+                reply = CLARIFY_FALLBACK
+            else:
+                await self._note_failure(message, last_error)
+                return
 
         history.append({"role": "assistant", "content": reply})
         self._trim_history(history, cfg)
@@ -1286,20 +1341,51 @@ class AIChat(commands.Cog):
             },
             *history,
         ]
-        try:
-            reply = await self.client.complete(
-                messages,
-                model=str(cfg.get("model") or "gpt-4o-mini"),
-                temperature=float(cfg.get("temperature") or 0.85),
-                max_tokens=reply_token_budget(style["target_chars"], int(cfg.get("max_tokens") or 220)),
-            )
-        except AIError as exc:
-            await self._respond(ctx, f"my brain's offline right now: {exc}")
-            return
+        model = str(cfg.get("model") or "gpt-4o-mini")
+        temperature = float(cfg.get("temperature") or 0.85)
+        max_tokens = reply_token_budget(style["target_chars"], int(cfg.get("max_tokens") or 220))
+        reply: str | None = None
+        request_messages = messages
+        last_error: AIError | None = None
+        saw_degenerate = False
+        for attempt in range(2):
+            try:
+                raw = await self.client.complete(
+                    request_messages, model=model, temperature=temperature, max_tokens=max_tokens
+                )
+            except AIError as exc:
+                last_error = exc
+                if attempt == 0:
+                    continue
+                break
+            last_error = None
+            candidate = self._clean(raw)
+            if not self._needs_reply_retry(candidate, history):
+                reply = candidate
+                break
+            saw_degenerate = True
+            if attempt == 0:
+                request_messages = [
+                    *messages,
+                    {"role": "assistant", "content": candidate or "(empty)"},
+                    {
+                        "role": "user",
+                        "content": (
+                            "(that draft was empty, too short, repetitive or didn't answer them. "
+                            "Write a complete natural reply of at least one full sentence. "
+                            "If you are confused or unsure what they meant, ask one short clarifying question.)"
+                        ),
+                    },
+                ]
+                continue
+            break
 
-        reply = self._clean(reply)
-        if not reply:
-            return
+        if reply is None:
+            if saw_degenerate or last_error is None:
+                reply = CLARIFY_FALLBACK
+            else:
+                await self._respond(ctx, f"my brain's offline right now: {last_error}")
+                return
         history.append({"role": "assistant", "content": reply})
         self._trim_history(history, cfg)
         await ctx.send(reply, allowed_mentions=discord.AllowedMentions.none())

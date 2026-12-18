@@ -61,6 +61,18 @@ def test_ai_reply_clean_enforces_lowercase_and_strips_prefix() -> None:
     assert AIChat._clean('  "It Works Fine."  ') == "it works fine."
 
 
+def test_dead_end_reply_detection_rejects_stray_tokens_and_repeats() -> None:
+    assert AIChat._needs_reply_retry("", []) is True
+    assert AIChat._needs_reply_retry("at", []) is True
+    assert AIChat._needs_reply_retry("i", []) is True
+    assert AIChat._needs_reply_retry("[skip]", []) is True
+    assert AIChat._needs_reply_retry("at me", []) is True
+    good = "that actually makes sense, tell me more about it."
+    assert AIChat._needs_reply_retry(good, []) is False
+    repeated_history = [{"role": "assistant", "content": good.upper()}]
+    assert AIChat._needs_reply_retry(good, repeated_history) is True
+
+
 def test_memory_stats_reports_locks_corpus_and_reading_state() -> None:
     cog, _cfg = make_cog(read_messages=True)
     stats = asyncio.run(cog.memory_stats(FakeGuild()))

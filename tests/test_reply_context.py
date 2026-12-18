@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import discord
 
-from bot.cogs.ai_chat import AIChat
+from bot.cogs.ai_chat import AIChat, CLARIFY_FALLBACK
 from core.config import DEFAULT_MODULES
 
 BOT_ID = 999
@@ -60,15 +60,17 @@ class _Channel:
 class _Client:
     configured = True
 
-    def __init__(self, reply: str = "fair, but i'd still eat it."):
-        self.reply = reply
+    def __init__(self, reply: str | list[str] = "fair, but i'd still eat it."):
+        self.replies = [reply] if isinstance(reply, str) else list(reply)
         self.calls: list[dict] = []
 
     async def complete(self, messages, *, model, temperature=0.85, max_tokens=220):
         self.calls.append(
             {"messages": messages, "model": model, "temperature": temperature, "max_tokens": max_tokens}
         )
-        return self.reply
+        if not self.replies:
+            return ""
+        return self.replies[min(len(self.calls) - 1, len(self.replies) - 1)]
 
     async def aclose(self) -> None:
         pass
@@ -83,7 +85,7 @@ def _bot_message(clean: str = "pineapple on pizza is a war crime"):
     )
 
 
-def _make_cog(reply: str = "fair, but i'd still eat it."):
+def _make_cog(reply: str | list[str] = "fair, but i'd still eat it.", *, cooldown_seconds: int = 0):
     cfg = dict(DEFAULT_MODULES["ai_chat"])
     cfg.update(
         enabled=True,
@@ -91,7 +93,7 @@ def _make_cog(reply: str = "fair, but i'd still eat it."):
         respond_mode="mentions",
         typing_indicator=False,
         memory_enabled=False,
-        cooldown_seconds=0,
+        cooldown_seconds=cooldown_seconds,
         history_turns=12,
         model="test-model",
     )
@@ -210,3 +212,73 @@ def test_direct_mention_does_not_add_reply_section() -> None:
     assert len(channel.sent) == 1
     system = client.calls[0]["messages"][0]["content"]
     assert "## Replying to your earlier message" not in system
+
+
+def test_one_word_dead_end_is_retried_and_not_sent() -> None:
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(channel, "<@999> what did you mean by that?", mentions=[mention])
+    cog, client = _make_cog(
+        ["at", "i meant the pizza take was mostly a joke. what did you think i meant?"]
+    )
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert len(client.calls) == 2
+    assert len(channel.sent) == 1
+    final = channel.sent[0]["content"]
+    assert final == "i meant the pizza take was mostly a joke. what did you think i meant?"
+    assert channel.sent[0]["reference"] is message
+    assert "too short" in client.calls[1]["messages"][-1]["content"]
+    assert cog._history[CHANNEL_ID][-1] == {"role": "assistant", "content": final}
+    assert cog._bot_messages[(CHANNEL_ID, 555)] == final
+
+
+def test_still_one_word_after_retry_gets_clarifying_question() -> None:
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(channel, "<@999> well?", mentions=[mention])
+    cog, client = _make_cog(["i", "at"])
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert len(client.calls) == 2
+    assert len(channel.sent) == 1
+    assert channel.sent[0]["content"] == CLARIFY_FALLBACK
+    assert cog._history[CHANNEL_ID][-1] == {"role": "assistant", "content": CLARIFY_FALLBACK}
+    assert cog._bot_messages[(CHANNEL_ID, 555)] == CLARIFY_FALLBACK
+
+
+def test_direct_replies_ignore_cooldown_and_keep_answering() -> None:
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    first = _human_message(channel, "<@999> what do you think?", mentions=[mention])
+    cog, client = _make_cog(
+        [
+            "i think the whole thing is a bit overrated.",
+            "yeah, i am sure. the pacing drags in the middle.",
+        ],
+        cooldown_seconds=60,
+    )
+
+    asyncio.run(AIChat.on_message(cog, first))
+    sent_text = channel.sent[0]["content"]
+    target = SimpleNamespace(
+        id=555,
+        author=SimpleNamespace(id=BOT_ID),
+        content=sent_text,
+        clean_content=sent_text,
+    )
+    second = _human_message(
+        channel,
+        "are you sure?",
+        reference=SimpleNamespace(resolved=target, message_id=555),
+    )
+    asyncio.run(AIChat.on_message(cog, second))
+
+    assert len(client.calls) == 2
+    assert [entry["content"] for entry in channel.sent] == [
+        "i think the whole thing is a bit overrated.",
+        "yeah, i am sure. the pacing drags in the middle.",
+    ]
+    assert "Your earlier message" in client.calls[1]["messages"][0]["content"]

@@ -139,8 +139,14 @@ for live replies.
   per-channel and per-server gaps and caps so it can't flood. The configured
   participation percentage is a ceiling, not a target.
 - **Direct conversation:** mention or reply to THE FLUSSINATOR and it always
-  answers (subject to the per-member cooldown), even when auto-chat decides the
-  room is too quiet. `/ask` works as a direct slash/prefix command.
+  answers, even when auto-chat decides the room is too quiet. Direct replies and
+  mentions are never dropped by the `/ask` cooldown; if someone keeps talking to
+  the bot, it keeps answering. `/ask` works as a direct slash/prefix command.
+- **No dead-end replies:** one-word or stray replies (like `at` or `i`) are
+  detected and retried once with a corrective instruction. If the model still
+  produces nothing usable, the bot asks a short clarifying question instead of
+  going silent. The model is also instructed to keep the conversation going and
+  ask for clarification when a message is confusing.
 - **Reply awareness:** replying directly to one of THE FLUSSINATOR's messages
   counts as direct conversation — no mention needed. The bot resolves the quoted
   message (falling back to its recent sent-message cache if Discord's cache is

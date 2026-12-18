@@ -97,6 +97,15 @@ def test_member_memory_controls_are_not_a_config_toggle() -> None:
     assert "allow_member_memory_control" not in DEFAULT_MODULES["ai_chat"]
 
 
+def test_prompt_keeps_bot_talking_and_asks_for_clarification() -> None:
+    config = dict(DEFAULT_MODULES["ai_chat"])
+    prompt = build_system_prompt(config, guild_name="Test Server", author_name="Mika")
+    assert "## Keeping the conversation going" in prompt
+    assert "Never send a bare one-word fragment" in prompt
+    assert "ask one short clarifying question" in prompt
+    assert "If someone keeps replying to you, keep answering them." in prompt
+
+
 def test_reply_prompt_quotes_the_bot_message_and_asks_to_match_tone() -> None:
     config = dict(DEFAULT_MODULES["ai_chat"])
     base = build_system_prompt(

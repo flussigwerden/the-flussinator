@@ -680,7 +680,7 @@ export const MODULES = {
               { value: "channel", label: "Auto chat in these channels" },
             ],
           },
-          { key: "cooldown_seconds", label: "Per-member cooldown", desc: "Minimum seconds between replies to the same member.", type: "number", min: 0, max: 120, suffix: "sec", half: true },
+          { key: "cooldown_seconds", label: "/ask cooldown", desc: "Minimum seconds between /ask commands from the same member. Direct replies and mentions always answer.", type: "number", min: 0, max: 120, suffix: "sec", half: true },
           { key: "ambient_share_percent", label: "Auto-chat participation", desc: "Rough share of a busy channel's messages it joins. Real activity, quiet hours and hard caps keep it from spamming.", type: "number", min: 2, max: 20, suffix: "%", half: true },
           toggle("typing_indicator", "Show typing indicator", "Let the channel see that THE FLUSSINATOR is thinking while the model answers."),
         ],
