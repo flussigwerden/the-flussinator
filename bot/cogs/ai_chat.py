@@ -12,7 +12,7 @@ import logging
 import random
 import re
 import time
-from collections import defaultdict, deque
+from collections import defaultdict
 from typing import Any
 
 import discord
@@ -59,7 +59,7 @@ FLUSH_INTERVAL = 30.0
 BEHAVIOR_RETENTION_DAYS = 30
 CORPUS_PURGE_INTERVAL = 3600.0
 GENERATION_MIN_GAP_SECONDS = 45.0
-GENERATION_WINDOW_SECONDS = 3600.0
+GENERATION_MIN_THRESHOLD = 5
 GENERATION_MIN_CORPUS = 3
 DIALOGUE_MAX_LINES = 8
 CLARIFY_FALLBACK = "wait, i think i lost the thread there. can you clarify what you meant?"
@@ -113,7 +113,6 @@ class AIChat(commands.Cog):
         self._clock = time.monotonic
         self._generation_counts: dict[int, int] = defaultdict(int)
         self._generation_thresholds: dict[int, int] = {}
-        self._generation_sent: dict[int, deque[float]] = defaultdict(deque)
         self._last_generation: dict[int, float] = {}
         self._last_corpus_purge: dict[int, float] = {}
         self._menu_registered = False
@@ -306,9 +305,8 @@ class AIChat(commands.Cog):
         interval = max(5, int(cfg.get("auto_generate_interval") or 25))
         if not cfg.get("auto_generate_randomize", True):
             return interval
-        low = max(3, interval // 2)
-        high = max(low + 1, interval + interval // 2)
-        return self._rng.randint(low, high)
+        # With the default max interval of 25 this picks 5-25 messages.
+        return self._rng.randint(min(GENERATION_MIN_THRESHOLD, interval), interval)
 
     async def _after_learned_message(
         self, message: discord.Message, guild: discord.Guild, cfg: dict[str, Any]
@@ -329,12 +327,6 @@ class AIChat(commands.Cog):
         now = self._clock()
         last = self._last_generation.get(channel_id)
         if last is not None and now - last < GENERATION_MIN_GAP_SECONDS:
-            return
-        sent_times = self._generation_sent[channel_id]
-        while sent_times and sent_times[0] < now - GENERATION_WINDOW_SECONDS:
-            sent_times.popleft()
-        max_per_hour = max(1, int(cfg.get("auto_generate_max_per_hour") or 6))
-        if len(sent_times) >= max_per_hour:
             return
         try:
             channel_count = await self.bot.db.count_ai_corpus(guild.id, channel_id)  # type: ignore[attr-defined]
@@ -363,7 +355,6 @@ class AIChat(commands.Cog):
         self._generation_counts[channel_id] = 0
         self._generation_thresholds[channel_id] = self._next_generation_threshold(cfg)
         self._last_generation[channel_id] = now
-        sent_times.append(now)
         channel_name = getattr(channel, "name", "chat")
         record_activity(
             self.bot,
@@ -1672,13 +1663,16 @@ class AIChat(commands.Cog):
         channels = ", ".join(stats["read_channels"]) or "none"
         backend = stats["auto_generate_backend"]
         interval = stats["auto_generate_interval"]
-        cadence = f"every ~{interval} messages (randomized)" if stats["auto_generate_randomize"] else f"every {interval} messages"
+        if stats["auto_generate_randomize"]:
+            cadence = f"random {GENERATION_MIN_THRESHOLD}-{interval} messages"
+        else:
+            cadence = f"every {interval} messages"
         auto = f"on, {cadence}, {backend}" if stats["auto_generate_enabled"] else "off"
         return (
             f"reading is {reading} in: {channels}.\n"
             f"learned messages: {stats['count']} kept for {stats['retention_days']} days; "
             f"opted-out members: {stats['optouts']}.\n"
-            f"auto-generation is {auto}; max {int(self.cfg.get('auto_generate_max_per_hour') or 6)}/hour."
+            f"auto-generation is {auto}; minimum 45s between posts."
         )
 
     @commands.hybrid_group(

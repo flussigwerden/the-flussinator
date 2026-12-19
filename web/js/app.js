@@ -320,7 +320,7 @@ async function loadAiCorpus() {
     if (badge) badge.textContent = `${count} learned line${count === 1 ? "" : "s"}`;
     if (summary) {
       const auto = result.auto_generate_enabled
-        ? `auto-generation on (${result.auto_generate_randomize ? "randomized" : "fixed"} ~${result.auto_generate_interval} messages, ${result.auto_generate_backend})`
+        ? `auto-generation on (${result.auto_generate_randomize ? `random 5-${Number(result.auto_generate_interval) || 25}` : `every ${Number(result.auto_generate_interval) || 25}`} messages, ${result.auto_generate_backend})`
         : "auto-generation off";
       summary.innerHTML = `
         <span class="info-chip">${icon("eye", 11)} reading ${reading ? "on" : "off"}</span>

@@ -69,13 +69,17 @@ def test_ai_chat_allows_empty_extra_instructions() -> None:
         ("corpus_retention_days", 91),
         ("auto_generate_interval", 4),
         ("auto_generate_interval", 501),
-        ("auto_generate_max_per_hour", 0),
-        ("auto_generate_max_per_hour", 31),
     ],
 )
 def test_learned_generation_bounds_are_enforced(key: str, value: int) -> None:
     with pytest.raises(ConfigValidationError):
         validate_module_config("ai_chat", {key: value}, partial=True)
+
+
+def test_auto_generation_has_no_hourly_cap_setting() -> None:
+    assert "auto_generate_max_per_hour" not in DEFAULT_MODULES["ai_chat"]
+    with pytest.raises(ConfigValidationError):
+        validate_module_config("ai_chat", {"auto_generate_max_per_hour": 6}, partial=True)
 
 
 def test_learned_generation_enums_and_lists_validate() -> None:
@@ -98,7 +102,6 @@ def test_learned_generation_enums_and_lists_validate() -> None:
             "auto_generate_interval": 25,
             "auto_generate_randomize": True,
             "auto_generate_backend": "hybrid",
-            "auto_generate_max_per_hour": 6,
             "strip_mentions": True,
             "strip_links": False,
             "locale": "en",

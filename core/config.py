@@ -242,7 +242,6 @@ DEFAULT_MODULES: dict[str, dict[str, Any]] = {
         "auto_generate_interval": 25,
         "auto_generate_randomize": True,
         "auto_generate_backend": "markov",
-        "auto_generate_max_per_hour": 6,
         "strip_mentions": True,
         "strip_links": True,
         "locale": "en",
@@ -297,7 +296,6 @@ INT_BOUNDS: dict[tuple[str, str], tuple[int, int]] = {
     ("ai_chat", "ambient_share_percent"): (2, 20),
     ("ai_chat", "corpus_retention_days"): (1, 90),
     ("ai_chat", "auto_generate_interval"): (5, 500),
-    ("ai_chat", "auto_generate_max_per_hour"): (1, 30),
 }
 FLOAT_BOUNDS: dict[tuple[str, str], tuple[float, float]] = {
     ("ai_chat", "temperature"): (0.0, 2.0),

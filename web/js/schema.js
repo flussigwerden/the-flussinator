@@ -762,10 +762,9 @@ export const MODULES = {
         title: "Learned auto-generation",
         desc: "Post Markov-style messages built from real server messages — regular lines, member dialogues and b*tthurts.",
         fields: [
-          toggle("auto_generate_enabled", "Auto-generate learned messages", "After enough opted-in messages, occasionally post a learned message in that channel. Quiet hours, cooldowns and a hard hourly cap keep it from spamming."),
-          { key: "auto_generate_interval", label: "Generation interval", desc: "Roughly one learned message per N eligible messages in a channel.", type: "number", min: 5, max: 500, suffix: "messages", half: true },
-          { key: "auto_generate_max_per_hour", label: "Hourly cap", desc: "Never post more than this many learned messages per channel per hour.", type: "number", min: 1, max: 30, suffix: "/hour", half: true },
-          toggle("auto_generate_randomize", "Randomize the interval", "Pick a fresh threshold each time (between half and 1.5x the interval) so the rhythm isn't robotic."),
+          toggle("auto_generate_enabled", "Auto-generate learned messages", "After enough opted-in messages, occasionally post a learned message in that channel. A 45-second minimum gap keeps it from spamming."),
+          { key: "auto_generate_interval", label: "Max generation interval", desc: "With randomization on, each post waits a random 5 to N eligible messages in that channel (default 5-25). With randomization off, it posts every N messages.", type: "number", min: 5, max: 500, suffix: "messages", half: true },
+          toggle("auto_generate_randomize", "Randomize the interval", "Pick a fresh threshold each time (between 5 and the max interval) so the rhythm isn't robotic."),
           {
             key: "auto_generate_backend",
             label: "Generator",

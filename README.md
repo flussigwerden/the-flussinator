@@ -201,10 +201,10 @@ the local fallback and works with no external process:
   alternates lines from two members' own learned chains, and `/generate butthurts`
   builds a rant-style b*tthurts from complaint-heavy messages.
 - **Auto-generation cadence:** when enabled, eligible messages are counted per
-  channel; roughly every `auto_generate_interval` messages a learned line may be
-  posted. `auto_generate_randomize` picks a fresh threshold between 0.5x and 1.5x
-  each time. A 45-second minimum gap and `auto_generate_max_per_hour` hard cap
-  prevent spam, and quiet hours still apply. The generator can be `markov` (fully
+  channel; with randomization on it picks a fresh threshold of 5 to
+  `auto_generate_interval` messages (default 5–25) before a learned line may be
+  posted, or a fixed `auto_generate_interval` when randomization is off. A
+  45-second minimum gap prevents spam. The generator can be `markov` (fully
   local), `ai` (model writes from real samples) or `hybrid` (Markov draft + AI polish,
   falling back to Markov on any failure).
 - **Member controls:** `/ignore-me` opts a member out and immediately deletes their
