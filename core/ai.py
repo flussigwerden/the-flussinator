@@ -167,6 +167,10 @@ SPACE_RE = re.compile(r"\s+")
 class AIError(RuntimeError):
     """A provider call that could not be completed."""
 
+    def __init__(self, message: str, *, status_code: int | None = None):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 @dataclass(frozen=True)
 class Provider:
@@ -436,12 +440,15 @@ class AIClient:
                 raise AIError("Couldn't reach the model provider.") from exc
 
         if response.status_code == 401:
-            raise AIError("The provider rejected the API key.")
+            raise AIError("The provider rejected the API key.", status_code=401)
         if response.status_code == 429:
-            raise AIError("The provider is rate limiting requests right now.")
+            raise AIError("The provider is rate limiting requests right now.", status_code=429)
         if response.status_code >= 400:
             detail = response.text.strip().replace("\n", " ")[:160]
-            raise AIError(f"The provider returned {response.status_code}: {detail or 'no details'}")
+            raise AIError(
+                f"The provider returned {response.status_code}: {detail or 'no details'}",
+                status_code=response.status_code,
+            )
 
         try:
             data = response.json()

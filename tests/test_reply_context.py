@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import discord
 
 from bot.cogs.ai_chat import AIChat, CLARIFY_FALLBACK
+from core.ai import AIError
 from core.config import DEFAULT_MODULES
 
 BOT_ID = 999
@@ -83,6 +84,72 @@ def _bot_message(clean: str = "pineapple on pizza is a war crime"):
         content=clean,
         clean_content=clean,
     )
+
+
+class _FailingClient(_Client):
+    def __init__(self, error: AIError | None = None):
+        super().__init__()
+        self.error = error or AIError(
+            "The provider returned 402: insufficient credits", status_code=402
+        )
+
+    async def complete(self, messages, *, model, temperature=0.85, max_tokens=220):
+        self.calls.append({"messages": messages, "model": model})
+        raise self.error
+
+
+def test_provider_outage_still_answers_with_local_fallback() -> None:
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(
+        channel, "<@999> what do you think of the new update?", mentions=[mention]
+    )
+    cog, _ = _make_cog()
+    failing = _FailingClient()
+    cog.client = failing  # type: ignore[assignment]
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert len(channel.sent) == 1
+    sent = channel.sent[0]
+    assert sent["reference"] is message
+    assert sent["mention_author"] is False
+    content = sent["content"]
+    assert content == content.lower()
+    assert len(content.split()) >= 5
+    assert cog._history[CHANNEL_ID][-1] == {"role": "assistant", "content": content}
+    assert cog._bot_messages[(CHANNEL_ID, 555)] == content
+
+
+def test_provider_outage_cooldown_skips_extra_api_calls() -> None:
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    first = _human_message(channel, "<@999> what do you think?", mentions=[mention])
+    cog, _ = _make_cog()
+    failing = _FailingClient()
+    cog.client = failing  # type: ignore[assignment]
+
+    asyncio.run(AIChat.on_message(cog, first))
+    sent_text = channel.sent[0]["content"]
+    target = SimpleNamespace(
+        id=555,
+        author=SimpleNamespace(id=BOT_ID),
+        content=sent_text,
+        clean_content=sent_text,
+    )
+    second = _human_message(
+        channel,
+        "are you sure?",
+        reference=SimpleNamespace(resolved=target, message_id=555),
+    )
+    asyncio.run(AIChat.on_message(cog, second))
+
+    assert len(failing.calls) == 1
+    assert len(channel.sent) == 2
+    for entry in channel.sent:
+        assert entry["content"] == entry["content"].lower()
+        assert len(entry["content"].split()) >= 5
+    assert channel.sent[0]["content"] != channel.sent[1]["content"]
 
 
 def _make_cog(reply: str | list[str] = "fair, but i'd still eat it.", *, cooldown_seconds: int = 0):

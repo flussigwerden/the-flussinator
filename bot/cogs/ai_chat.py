@@ -57,7 +57,27 @@ GENERATION_WINDOW_SECONDS = 3600.0
 GENERATION_MIN_CORPUS = 3
 DIALOGUE_MAX_LINES = 8
 CLARIFY_FALLBACK = "wait, i think i lost the thread there. can you clarify what you meant?"
-FAILURE_NOTICE_INTERVAL = 300.0
+# When the AI provider is out of credits, rate limited or unreachable, the bot
+# switches to its local fallback voice instead of going silent.
+PROVIDER_RETRY_SECONDS = 30.0
+PROVIDER_COOLDOWN_SECONDS = 300.0
+LOCAL_FALLBACK_GREETING = (
+    "hey, my brain's running on backup power right now, but i'm still here. what's up?",
+    "yo, i'm stuck on backup brain for a minute, but i'm still listening. what do you need?",
+)
+LOCAL_FALLBACK_QUESTION = (
+    "honestly, i'm running on backup brain right now and can't answer that properly. hit me again in a bit?",
+    "that's a fair question, but my brain's on backup power right now. ask me again once i've got my thoughts back?",
+    "i'd rather not guess while i'm running on backup brain. give me another shot in a little while?",
+    "that's a good question. my brain's on backup power right now, so ask me again once it's back?",
+)
+LOCAL_FALLBACK_GENERAL = (
+    "my brain's running on backup power right now, but i'm still here. tell me more and i'll keep up as best i can.",
+    "i'm on backup brain at the moment, so bear with me. what else is going on?",
+    "still here, just running on backup power for a minute. keep talking and i'll do my best to follow along.",
+    "i'm still around, just running on backup brain for now. tell me what's going on and i'll keep up.",
+)
+GREETING_RE = re.compile(r"^(?:hi|hey|hello|yo|sup|what'?s up)\b", re.IGNORECASE)
 
 
 class AIChat(commands.Cog):
@@ -73,7 +93,8 @@ class AIChat(commands.Cog):
         self._bot_messages: dict[tuple[int, int], str] = {}
         self._cooldowns: dict[tuple[int, int], float] = {}
         self._extract_counter: dict[tuple[int, int], int] = defaultdict(int)
-        self._warned_channels: dict[int, float] = {}
+        self._provider_down_until = 0.0
+        self._provider_down_reason = ""
         self._last_purge: dict[int, float] = {}
         self.tracker = BehaviorTracker()
         self._obs_buffer: dict[tuple[int, int, str, int], list[int]] = {}
@@ -409,12 +430,18 @@ class AIChat(commands.Cog):
             draft = generate_message(texts, rng)
             backend = str(cfg.get("auto_generate_backend") or "markov")
             raw = draft
-            if backend in {"ai", "hybrid"}:
+            if (
+                backend in {"ai", "hybrid"}
+                and self.client.configured
+                and self._provider_ready()
+            ):
                 try:
                     raw = await self._ai_refine_generation(
                         guild, cfg, texts, draft=draft if backend == "hybrid" else None
                     )
                 except (AIError, GenerationError) as exc:
+                    if isinstance(exc, AIError):
+                        self._mark_provider_down(exc)
                     log.debug("Falling back to Markov output: %s", exc)
                     raw = draft
         cleaned = sanitize_generated(
@@ -753,28 +780,49 @@ class AIChat(commands.Cog):
         rows = await self.bot.db.list_ai_memory(guild.id, user_id, limit=12)  # type: ignore[attr-defined]
         return [{"kind": row["kind"], "text": row["content"]} for row in rows]
 
-    async def _note_failure(self, message: discord.Message, error: AIError) -> None:
-        channel_id = message.channel.id
-        now = time.monotonic()
-        last = self._warned_channels.get(channel_id, 0.0)
-        if now - last < FAILURE_NOTICE_INTERVAL:
-            return
-        self._warned_channels[channel_id] = now
-        provider = provider_config()
-        if not provider.configured:
-            text = (
-                "ai chat isn't wired up yet. add AI_API_KEY to .env (or point "
-                "AI_API_BASE at a local model) and restart me."
-            )
-        else:
-            text = f"my brain's offline right now: {error}"
-        await safe_send(
-            message.channel,
-            content=text[:MAX_REPLY],
-            reference=message,
-            mention_author=False,
-            allowed_mentions=discord.AllowedMentions.none(),
+    def _provider_ready(self) -> bool:
+        return time.monotonic() >= self._provider_down_until
+
+    @staticmethod
+    def _provider_failure_is_outage(error: AIError) -> bool:
+        """Credits, auth and rate-limit errors won't fix themselves in seconds."""
+        code = getattr(error, "status_code", None)
+        if code in {401, 402, 403, 429}:
+            return True
+        message = str(error).lower()
+        return any(
+            term in message
+            for term in ("credit", "quota", "billing", "insufficient", "rate limit", "api key")
         )
+
+    def _mark_provider_down(self, error: AIError) -> None:
+        seconds = (
+            PROVIDER_COOLDOWN_SECONDS
+            if self._provider_failure_is_outage(error)
+            else PROVIDER_RETRY_SECONDS
+        )
+        self._provider_down_until = max(
+            self._provider_down_until, time.monotonic() + seconds
+        )
+        self._provider_down_reason = str(error)
+
+    def _local_fallback(self, history: list[dict[str, str]], user_content: str) -> str:
+        """In-character reply used when the AI provider can't answer."""
+        text = (user_content or "").strip()
+        lowered = text.lower()
+        if GREETING_RE.match(lowered) and len(text) <= 40:
+            options = LOCAL_FALLBACK_GREETING
+        elif text.endswith("?"):
+            options = LOCAL_FALLBACK_QUESTION
+        else:
+            options = LOCAL_FALLBACK_GENERAL
+        previous = ""
+        for entry in reversed(history):
+            if entry.get("role") == "assistant":
+                previous = str(entry.get("content") or "").strip().lower()
+                break
+        choices = [line for line in options if line != previous] or list(options)
+        return self._rng.choice(choices)
 
     # ------------------------------------------------------------- behavior
     def _style_payload(
@@ -935,7 +983,7 @@ class AIChat(commands.Cog):
         if cfg.get("respond_mode") != "channel":
             return
         # Ambient chatting needs a working brain. Don't announce missing keys.
-        if not self.client.configured:
+        if not self.client.configured or not self._provider_ready():
             return
         decision = self.tracker.decide_ambient(
             guild.id,
@@ -1010,44 +1058,50 @@ class AIChat(commands.Cog):
         request_messages = messages
         last_error: AIError | None = None
         saw_degenerate = False
-        for attempt in range(2):
-            try:
-                raw_reply = await call_model(request_messages)
-            except AIError as exc:
-                last_error = exc
-                log.warning(
-                    "AI reply failed in %s (attempt %s/2): %s",
-                    message.channel.id,
-                    attempt + 1,
-                    exc,
-                )
-                if ambient or attempt == 1:
+        if not self._provider_ready():
+            last_error = AIError(
+                self._provider_down_reason or "The AI provider is temporarily unavailable."
+            )
+        else:
+            for attempt in range(2):
+                try:
+                    raw_reply = await call_model(request_messages)
+                except AIError as exc:
+                    last_error = exc
+                    self._mark_provider_down(exc)
+                    log.warning(
+                        "AI reply failed in %s (attempt %s/2): %s; using local fallback",
+                        message.channel.id,
+                        attempt + 1,
+                        exc,
+                    )
+                    if ambient or attempt == 1 or self._provider_failure_is_outage(exc):
+                        break
+                    continue
+                last_error = None
+                candidate = self._clean(raw_reply)
+                if ambient and (not candidate or self._is_skip(candidate)):
+                    reply = None
                     break
-                continue
-            last_error = None
-            candidate = self._clean(raw_reply)
-            if ambient and (not candidate or self._is_skip(candidate)):
-                reply = None
-                break
-            if not self._needs_reply_retry(candidate, history):
-                reply = candidate
-                break
-            saw_degenerate = True
-            if attempt == 1:
-                reply = None
-                break
-            request_messages = [
-                *messages,
-                {"role": "assistant", "content": candidate or "(empty)"},
-                {
-                    "role": "user",
-                    "content": (
-                        "(that draft was empty, too short, repetitive or didn't answer them. "
-                        "Write a complete natural reply of at least one full sentence. "
-                        "If you are confused or unsure what they meant, ask one short clarifying question.)"
-                    ),
-                },
-            ]
+                if not self._needs_reply_retry(candidate, history):
+                    reply = candidate
+                    break
+                saw_degenerate = True
+                if attempt == 1:
+                    reply = None
+                    break
+                request_messages = [
+                    *messages,
+                    {"role": "assistant", "content": candidate or "(empty)"},
+                    {
+                        "role": "user",
+                        "content": (
+                            "(that draft was empty, too short, repetitive or didn't answer them. "
+                            "Write a complete natural reply of at least one full sentence. "
+                            "If you are confused or unsure what they meant, ask one short clarifying question.)"
+                        ),
+                    },
+                ]
 
         if reply is None:
             if ambient:
@@ -1059,8 +1113,9 @@ class AIChat(commands.Cog):
                 # Keep the conversation alive in character instead of going silent.
                 reply = CLARIFY_FALLBACK
             else:
-                await self._note_failure(message, last_error)
-                return
+                # The provider is out of credits or otherwise unavailable. Stay
+                # in the channel with a local reply instead of going silent.
+                reply = self._local_fallback(history, content)
 
         history.append({"role": "assistant", "content": reply})
         self._trim_history(history, cfg)
@@ -1109,6 +1164,8 @@ class AIChat(commands.Cog):
         self._extract_counter[key] += 1
         if self._extract_counter[key] % 2:
             return
+        if not self._provider_ready():
+            return
 
         prompt = [
             {"role": "system", "content": EXTRACTION_PROMPT},
@@ -1127,7 +1184,8 @@ class AIChat(commands.Cog):
                 temperature=0.2,
                 max_tokens=300,
             )
-        except AIError:
+        except AIError as exc:
+            self._mark_provider_down(exc)
             return
 
         for note in parse_memories(raw, limit=3):
@@ -1275,7 +1333,13 @@ class AIChat(commands.Cog):
             return "ai chat is paused right now. turn it on in the dashboard."
         mode = "auto-chat" if cfg.get("respond_mode") == "channel" else "mentions only"
         provider = provider_config()
-        brain = f"{provider.label} · {cfg.get('model') or 'gpt-4o-mini'}" if provider.configured else "not connected — set AI_API_KEY"
+        model = cfg.get("model") or "gpt-4o-mini"
+        if not provider.configured:
+            brain = "not connected — set AI_API_KEY"
+        elif self._provider_ready():
+            brain = f"{provider.label} · {model}"
+        else:
+            brain = f"{provider.label} · {model} (backup mode)"
         locks = await self.bot.db.list_ai_channel_locks(guild.id)  # type: ignore[attr-defined]
         if locks:
             names = []
@@ -1348,44 +1412,50 @@ class AIChat(commands.Cog):
         request_messages = messages
         last_error: AIError | None = None
         saw_degenerate = False
-        for attempt in range(2):
-            try:
-                raw = await self.client.complete(
-                    request_messages, model=model, temperature=temperature, max_tokens=max_tokens
-                )
-            except AIError as exc:
-                last_error = exc
+        if not self._provider_ready():
+            last_error = AIError(
+                self._provider_down_reason or "The AI provider is temporarily unavailable."
+            )
+        else:
+            for attempt in range(2):
+                try:
+                    raw = await self.client.complete(
+                        request_messages, model=model, temperature=temperature, max_tokens=max_tokens
+                    )
+                except AIError as exc:
+                    last_error = exc
+                    self._mark_provider_down(exc)
+                    log.warning("AI /ask failed: %s; using local fallback", exc)
+                    if attempt == 0 and not self._provider_failure_is_outage(exc):
+                        continue
+                    break
+                last_error = None
+                candidate = self._clean(raw)
+                if not self._needs_reply_retry(candidate, history):
+                    reply = candidate
+                    break
+                saw_degenerate = True
                 if attempt == 0:
+                    request_messages = [
+                        *messages,
+                        {"role": "assistant", "content": candidate or "(empty)"},
+                        {
+                            "role": "user",
+                            "content": (
+                                "(that draft was empty, too short, repetitive or didn't answer them. "
+                                "Write a complete natural reply of at least one full sentence. "
+                                "If you are confused or unsure what they meant, ask one short clarifying question.)"
+                            ),
+                        },
+                    ]
                     continue
                 break
-            last_error = None
-            candidate = self._clean(raw)
-            if not self._needs_reply_retry(candidate, history):
-                reply = candidate
-                break
-            saw_degenerate = True
-            if attempt == 0:
-                request_messages = [
-                    *messages,
-                    {"role": "assistant", "content": candidate or "(empty)"},
-                    {
-                        "role": "user",
-                        "content": (
-                            "(that draft was empty, too short, repetitive or didn't answer them. "
-                            "Write a complete natural reply of at least one full sentence. "
-                            "If you are confused or unsure what they meant, ask one short clarifying question.)"
-                        ),
-                    },
-                ]
-                continue
-            break
 
         if reply is None:
             if saw_degenerate or last_error is None:
                 reply = CLARIFY_FALLBACK
             else:
-                await self._respond(ctx, f"my brain's offline right now: {last_error}")
-                return
+                reply = self._local_fallback(history, question)
         history.append({"role": "assistant", "content": reply})
         self._trim_history(history, cfg)
         await ctx.send(reply, allowed_mentions=discord.AllowedMentions.none())
@@ -1573,6 +1643,8 @@ class AIChat(commands.Cog):
                 False,
                 "Set AI_API_KEY in .env (or point AI_API_BASE at a local model), then restart THE FLUSSINATOR.",
             )
+        if not self._provider_ready():
+            return False, "The AI provider is cooling down; local fallback replies are still active."
 
         channel = await self._pick_test_channel(guild, cfg)
         if channel is None:
@@ -1596,6 +1668,7 @@ class AIChat(commands.Cog):
                 max_tokens=reply_token_budget(style["target_chars"], int(cfg.get("max_tokens") or 220)),
             )
         except AIError as exc:
+            self._mark_provider_down(exc)
             return False, str(exc)
 
         sent = await safe_send(

@@ -147,6 +147,12 @@ for live replies.
   produces nothing usable, the bot asks a short clarifying question instead of
   going silent. The model is also instructed to keep the conversation going and
   ask for clarification when a message is confusing.
+- **Runs without credits:** if the AI provider is out of credits, rate-limited,
+  rejecting the key or unreachable, THE FLUSSINATOR switches to a built-in local
+  fallback voice and keeps answering direct mentions, replies and `/ask` in
+  lowercase instead of going silent. It cools down before retrying the provider
+  so a dead account doesn't slow every reply, and learned Markov generation keeps
+  working from the stored corpus.
 - **Reply awareness:** replying directly to one of THE FLUSSINATOR's messages
   counts as direct conversation — no mention needed. The bot resolves the quoted
   message (falling back to its recent sent-message cache if Discord's cache is
