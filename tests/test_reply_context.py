@@ -6,10 +6,20 @@ from types import SimpleNamespace
 
 import discord
 
-from bot.cogs.ai_chat import AIChat, CLARIFY_FALLBACK
+from bot.cogs.ai_chat import (
+    CLARIFY_FALLBACK,
+    LOCAL_FALLBACK_GENERAL,
+    LOCAL_FALLBACK_GREETING,
+    LOCAL_FALLBACK_QUESTION,
+    AIChat,
+)
 from core.ai import AIError
 from core.config import DEFAULT_MODULES
-from core.generator_service import GeneratorServiceError
+from core.generator_service import (
+    DEFAULT_GENERATOR_URL,
+    GeneratorServiceError,
+    generator_service_url,
+)
 
 BOT_ID = 999
 GUILD_ID = 1
@@ -181,6 +191,70 @@ class _FailingGenerator(_FakeGenerator):
         raise GeneratorServiceError("Couldn't reach the generator service.")
 
 
+def test_generator_service_is_the_default_brain() -> None:
+    assert DEFAULT_GENERATOR_URL == "http://127.0.0.1:3000"
+    for line in (*LOCAL_FALLBACK_GREETING, *LOCAL_FALLBACK_QUESTION, *LOCAL_FALLBACK_GENERAL):
+        assert line == line.lower()
+        assert "backup" not in line
+
+
+def test_generator_url_defaults_on_and_can_be_disabled(monkeypatch) -> None:
+    monkeypatch.delenv("GENAI_GENERATOR_URL", raising=False)
+    assert generator_service_url() == "http://127.0.0.1:3000"
+    monkeypatch.setenv("GENAI_GENERATOR_URL", "off")
+    assert generator_service_url() == ""
+    monkeypatch.setenv("GENAI_GENERATOR_URL", " http://127.0.0.1:4567/ ")
+    assert generator_service_url() == "http://127.0.0.1:4567"
+
+
+def test_generator_reply_skips_degenerate_lines_in_the_batch(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(channel, "<@999> what do you think?", mentions=[mention])
+    cog, client = _make_cog()
+    fake = _FakeGenerator(["hi", "@someone", "lol okay", "the server is lagging again but honestly same"])
+    cog.generator = fake  # type: ignore[assignment]
+    cog.bot.db.corpus_rows = [
+        {"content": "the server is lagging again", "author_name": "Mika"},
+        {"content": "honestly same every night", "author_name": "Mika"},
+    ]
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert client.calls == []
+    assert len(fake.calls) == 1
+    assert len(channel.sent) == 1
+    assert channel.sent[0]["content"] == "the server is lagging again but honestly same"
+
+
+def test_generator_all_degenerate_uses_local_markov_before_canned_fallback(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(channel, "<@999> what do you think?", mentions=[mention])
+    cog, client = _make_cog()
+    fake = _FakeGenerator(["hi", "lol okay", "why", "test", "@someone"])
+    cog.generator = fake  # type: ignore[assignment]
+    cog.bot.db.corpus_rows = [
+        {"content": "the server is lagging again", "author_name": "Mika"},
+        {"content": "honestly same every night", "author_name": "Mika"},
+        {"content": "the server is lagging again but honestly same", "author_name": "Mika"},
+    ]
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert client.calls == []
+    assert len(fake.calls) == 2
+    assert len(channel.sent) == 1
+    content = channel.sent[0]["content"]
+    assert content == content.lower()
+    assert "backup" not in content
+    assert len(content.split()) >= 2
+
+
 def test_generator_service_replaces_provider_for_replies(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
     channel = _Channel()
@@ -199,7 +273,7 @@ def test_generator_service_replaces_provider_for_replies(tmp_path, monkeypatch) 
     assert client.calls == []
     assert len(fake.calls) == 1
     assert fake.calls[0]["channel_id"] == CHANNEL_ID
-    assert fake.calls[0]["count"] == 3
+    assert fake.calls[0]["count"] == 5
     assert (tmp_path / f"{CHANNEL_ID}.txt").read_text(encoding="utf-8").splitlines() == [
         "the server is lagging again",
         "honestly same every night",

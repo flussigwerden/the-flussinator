@@ -21,6 +21,8 @@ import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_KEEPER_DIR = ROOT / "data" / "generator_keeper"
+DEFAULT_GENERATOR_URL = "http://127.0.0.1:3000"
+DISABLED_GENERATOR_VALUES = {"", "off", "none", "false", "disabled", "0"}
 DEFAULT_TIMEOUT = 20.0
 MAX_SYMBOLS_LIMIT = 2000
 MAX_COUNT = 5
@@ -31,8 +33,18 @@ class GeneratorServiceError(RuntimeError):
 
 
 def generator_service_url() -> str:
-    """Base URL of the generator service, or an empty string when disabled."""
-    return (os.getenv("GENAI_GENERATOR_URL") or "").strip().rstrip("/")
+    """Base URL of the generator service, or an empty string when disabled.
+
+    The local GenAi generator service on loopback is the default brain. Set
+    ``GENAI_GENERATOR_URL=off`` (or empty) to use the external AI provider only.
+    """
+    raw = os.getenv("GENAI_GENERATOR_URL")
+    if raw is None:
+        return DEFAULT_GENERATOR_URL
+    cleaned = raw.strip().rstrip("/")
+    if cleaned.lower() in DISABLED_GENERATOR_VALUES:
+        return ""
+    return cleaned
 
 
 def keeper_dir() -> Path:

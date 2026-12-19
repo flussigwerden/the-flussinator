@@ -60,6 +60,23 @@ def test_patch_persists_and_reset_restores(client: TestClient) -> None:
     )
 
 
+def test_ai_personality_brief_is_editable_and_persists(client: TestClient) -> None:
+    patch = client.patch(
+        "/api/modules/ai_chat",
+        json={
+            "system_prompt": "You are THE FLUSSINATOR, dry and sarcastic.",
+            "extra_instructions": "never use emoji",
+        },
+    )
+    assert patch.status_code == 200
+    body = patch.json()
+    assert body["module"]["system_prompt"] == "You are THE FLUSSINATOR, dry and sarcastic."
+    assert body["module"]["extra_instructions"] == "never use emoji"
+    saved = client.get("/api/modules/ai_chat").json()["module"]
+    assert saved["system_prompt"] == "You are THE FLUSSINATOR, dry and sarcastic."
+    assert saved["extra_instructions"] == "never use emoji"
+
+
 def test_invalid_patch_is_rejected(client: TestClient) -> None:
     response = client.patch("/api/modules/automod", json={"enabled": "yes"})
     assert response.status_code == 422

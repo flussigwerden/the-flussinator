@@ -6,5 +6,5 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _isolate_generator_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Never let a test talk to a live local generator service from .env."""
-    monkeypatch.delenv("GENAI_GENERATOR_URL", raising=False)
+    """Never let a test talk to a live local generator service by default."""
+    monkeypatch.setenv("GENAI_GENERATOR_URL", "off")

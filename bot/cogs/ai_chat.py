@@ -68,20 +68,20 @@ CLARIFY_FALLBACK = "wait, i think i lost the thread there. can you clarify what 
 PROVIDER_RETRY_SECONDS = 30.0
 PROVIDER_COOLDOWN_SECONDS = 300.0
 LOCAL_FALLBACK_GREETING = (
-    "hey, my brain's running on backup power right now, but i'm still here. what's up?",
-    "yo, i'm stuck on backup brain for a minute, but i'm still listening. what do you need?",
+    "hey, i'm here and listening. what's up?",
+    "yo, i'm around and paying attention. what do you need?",
 )
 LOCAL_FALLBACK_QUESTION = (
-    "honestly, i'm running on backup brain right now and can't answer that properly. hit me again in a bit?",
-    "that's a fair question, but my brain's on backup power right now. ask me again once i've got my thoughts back?",
-    "i'd rather not guess while i'm running on backup brain. give me another shot in a little while?",
-    "that's a good question. my brain's on backup power right now, so ask me again once it's back?",
+    "honestly, i'd rather not guess on that one. can you give me more to go on?",
+    "that's a fair question, but i don't want to guess wrong. can you give me a bit more context?",
+    "i'd rather not answer that blind. give me another shot or a little more detail?",
+    "that's a good question and i want to get it right. can you spell out what you mean?",
 )
 LOCAL_FALLBACK_GENERAL = (
-    "my brain's running on backup power right now, but i'm still here. tell me more and i'll keep up as best i can.",
-    "i'm on backup brain at the moment, so bear with me. what else is going on?",
-    "still here, just running on backup power for a minute. keep talking and i'll do my best to follow along.",
-    "i'm still around, just running on backup brain for now. tell me what's going on and i'll keep up.",
+    "fair enough. tell me a bit more and i'll keep up with you.",
+    "i'm still here and following along. what else is going on?",
+    "got it. keep talking and i'll do my best to stay with the thread.",
+    "i'm around and listening. tell me what's going on and i'll keep up.",
 )
 GREETING_RE = re.compile(r"^(?:hi|hey|hello|yo|sup|what'?s up)\b", re.IGNORECASE)
 
@@ -933,7 +933,7 @@ class AIChat(commands.Cog):
             if not out:
                 raise GeneratorServiceError("The generator service returned no usable dialogue.")
             return "\n".join(out)
-        count = 5 if mode == "butthurts" else 3
+        count = 5
         batch = await self.generator.generate(
             int(channel_id),
             max_symbols=max_symbols,
@@ -959,10 +959,43 @@ class AIChat(commands.Cog):
             if not COMPLAINT_RE.search(text) and not text.endswith(("?", "!")):
                 text = f"{text}??"
             return text
+        # Prefer a complete, non-degenerate line from the batch instead of
+        # accepting a stray one-word Markov dead end.
         for line in cleaned_lines:
-            if len(line.split()) >= 2:
+            if not self._needs_reply_retry(self._clean(line), []):
                 return line
-        return cleaned_lines[0]
+        raise GeneratorServiceError("The generator service returned only unusable text.")
+
+    async def _local_learned_line(
+        self,
+        guild_id: int,
+        channel_id: int,
+        cfg: dict[str, Any],
+    ) -> str | None:
+        """Built-in Markov line from the stored corpus when the service can't help."""
+        try:
+            rows = await self.bot.db.list_ai_corpus(  # type: ignore[attr-defined]
+                guild_id, int(channel_id), limit=4000
+            )
+        except Exception:  # noqa: BLE001
+            return None
+        texts = [str(row["content"]) for row in rows if str(row["content"] or "").strip()]
+        if not texts:
+            return None
+        filter_links = bool(cfg.get("strip_links", True))
+        strip_mentions = bool(cfg.get("strip_mentions", True))
+        for _ in range(4):
+            try:
+                raw = generate_message(texts, self._rng)
+            except GenerationError:
+                return None
+            cleaned = sanitize_generated(
+                raw, strip_mentions=strip_mentions, strip_links=filter_links
+            )
+            candidate = self._clean(" ".join(cleaned.split()).strip()).replace("\n", " ").strip()
+            if candidate and not self._needs_reply_retry(candidate, []):
+                return candidate
+        return None
 
     async def _generator_reply(
         self,
@@ -973,18 +1006,29 @@ class AIChat(commands.Cog):
         ambient: bool,
         history: list[dict[str, str]],
     ) -> str | None:
-        try:
-            raw = await self._service_generate(guild.id, int(channel.id), cfg, mode="message")
-        except GeneratorServiceError as exc:
-            log.info("Generator service reply failed in %s: %s", channel.id, exc)
-            return None
-        candidate = self._clean(raw).replace("\n", " ").strip()
-        if not candidate:
-            return None
-        if ambient:
-            return candidate if not self._is_skip(candidate) else None
-        if not self._needs_reply_retry(candidate, history):
-            return candidate
+        for _attempt in range(2):
+            try:
+                raw = await self._service_generate(guild.id, int(channel.id), cfg, mode="message")
+            except GeneratorServiceError as exc:
+                log.info("Generator service reply failed in %s: %s", channel.id, exc)
+                if "unusable" in str(exc).lower():
+                    continue
+                break
+            candidate = self._clean(raw).replace("\n", " ").strip()
+            if not candidate:
+                continue
+            if ambient:
+                if not self._is_skip(candidate):
+                    return candidate
+                continue
+            if not self._needs_reply_retry(candidate, history):
+                return candidate
+        if not ambient:
+            # Keep the GenAi voice primary via the built-in Markov fallback
+            # instead of dropping straight to a canned "backup" reply.
+            fallback = await self._local_learned_line(guild.id, int(channel.id), cfg)
+            if fallback:
+                return fallback
         return None
 
     # ------------------------------------------------------------- behavior
@@ -1234,7 +1278,9 @@ class AIChat(commands.Cog):
                 if ambient:
                     self.tracker.note_bot_message(guild.id, message.channel.id, ambient=True)
                     return
-                reply = self._local_fallback(history, content)
+                reply = await self._local_learned_line(guild.id, int(message.channel.id), cfg)
+                if reply is None:
+                    reply = self._local_fallback(history, content)
         else:
             if not self._provider_ready():
                 last_error = AIError(
@@ -1599,6 +1645,8 @@ class AIChat(commands.Cog):
                 guild, ctx.channel, cfg, ambient=False, history=history
             )
             if reply is None:
+                reply = await self._local_learned_line(guild.id, int(ctx.channel.id), cfg)
+            if reply is None:
                 reply = self._local_fallback(history, question)
         else:
             if not self._provider_ready():
@@ -1838,9 +1886,16 @@ class AIChat(commands.Cog):
                 raw = await self._service_generate(guild.id, channel.id, cfg, mode="message")
             except GeneratorServiceError as exc:
                 return False, str(exc)
+            if not self._needs_reply_retry(self._clean(raw), []):
+                reply = self._clean(raw)
+            else:
+                local = await self._local_learned_line(guild.id, int(channel.id), cfg)
+                if not local:
+                    return False, "The generator service returned no usable text."
+                reply = local
             sent = await safe_send(
                 channel,
-                content=self._clean(raw),
+                content=reply,
                 allowed_mentions=discord.AllowedMentions.none(),
             )
             if sent is None:

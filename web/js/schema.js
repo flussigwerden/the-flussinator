@@ -688,7 +688,7 @@ export const MODULES = {
       {
         id: "persona",
         title: "Personality",
-        desc: "The permanent character brief and any extra notes from the owner.",
+        desc: "The permanent character brief and any extra notes from the owner. Edits save to the workspace and stay available even when the GenAi generator service is the default brain.",
         fields: [
           { key: "creator_name", label: "Creator name", desc: "Used in the system prompt as the person who built THE FLUSSINATOR.", type: "text", maxlength: 80, half: true, placeholder: "Alex" },
           { key: "model", label: "Model", desc: "Any chat-completions model your provider exposes.", type: "text", maxlength: 80, half: true, placeholder: "gpt-4o-mini" },
@@ -768,12 +768,12 @@ export const MODULES = {
           {
             key: "auto_generate_backend",
             label: "Generator",
-            desc: "Markov chains are fully local and cheap. AI refinement uses the configured model and falls back to Markov if it fails.",
+            desc: "The self-hosted GenAi generator service is the default brain for replies and learned messages. AI polish/writes only use your configured model when the service is disabled or unavailable, and fall back to Markov on failure.",
             type: "select",
             half: true,
             options: [
-              { value: "markov", label: "Markov chain (local)" },
-              { value: "hybrid", label: "Markov + AI polish" },
+              { value: "markov", label: "GenAi generator service (local Markov, default)" },
+              { value: "hybrid", label: "GenAi + AI polish" },
               { value: "ai", label: "AI from learned samples" },
             ],
           },
