@@ -1,9 +1,10 @@
 # Keeps THE FLUSSINATOR running while this PC is online.
 #
-# Supervises three things:
+# Supervises four things:
 #   1. the Discord bot + FastAPI control room (restarted if it exits),
-#   2. a Cloudflare quick tunnel that exposes the workspace over HTTPS,
-#   3. a public status heartbeat (GitHub Gist) that the GitHub Pages overview
+#   2. the local GenAi markov generator service (if installed under bin),
+#   3. a Cloudflare quick tunnel that exposes the workspace over HTTPS,
+#   4. a public status heartbeat (GitHub Gist) that the GitHub Pages overview
 #      polls and verifies against /api/health before showing "Online".
 #
 # Started by the Windows scheduled task installed by install_autostart.ps1.
@@ -25,6 +26,12 @@ $supervisorLog = Join-Path $logDir "supervisor.log"
 $tunnelLog = Join-Path $logDir "tunnel.log"
 $statusFile = Join-Path $logDir "status.json"
 $cloudflared = Join-Path $binDir "cloudflared.exe"
+$generatorExe = Join-Path $binDir "genai_generator\genai_generator.exe"
+$generatorOut = Join-Path $logDir "generator.log"
+$generatorErr = Join-Path $logDir "generator.err.log"
+$generatorKeeper = Join-Path $root "data\generator_keeper"
+$generatorPort = if ($env:GENAI_GENERATOR_PORT) { $env:GENAI_GENERATOR_PORT } else { "3000" }
+$generatorEnabled = (Test-Path $generatorExe) -and ("$env:FLUSSINATOR_GENERATOR".ToLowerInvariant() -ne "off")
 $gistId = "844fd9ed8f634ac9660be315e878f07f"
 $port = if ($env:KESTREL_PORT) { $env:KESTREL_PORT } else { "8000" }
 $tunnelEnabled = $true
@@ -66,9 +73,11 @@ if (-not $createdNew) {
 }
 
 $botProc = $null
+$generatorProc = $null
 $tunnelProc = $null
 $tunnelUrl = $null
 $botRetryAt = Get-Date
+$generatorRetryAt = Get-Date
 $tunnelRetryAt = Get-Date
 $nextHeartbeat = Get-Date
 
@@ -153,6 +162,50 @@ try {
             }
         }
 
+        if ($generatorEnabled) {
+            if (-not $generatorProc -or $generatorProc.HasExited) {
+                if ($generatorProc -and $generatorProc.HasExited) {
+                    Write-SupervisorLog "generator service exited with code $($generatorProc.ExitCode)"
+                }
+                if ($now -ge $generatorRetryAt) {
+                    try {
+                        New-Item -ItemType Directory -Force -Path $generatorKeeper | Out-Null
+                        Write-SupervisorLog "starting GenAi generator service on 127.0.0.1:$generatorPort"
+                        # Start-Process inherits the environment: point the service at our
+                        # opt-in corpus keeper folder and keep Redis optional/disabled.
+                        $savedEnv = @{
+                            PORT = $env:PORT
+                            KEEPER_PATH = $env:KEEPER_PATH
+                            MAX_ATTEMPTS = $env:MAX_ATTEMPTS
+                            MAX_LINES = $env:MAX_LINES
+                        }
+                        try {
+                            $env:PORT = $generatorPort
+                            $env:KEEPER_PATH = $generatorKeeper
+                            $env:MAX_ATTEMPTS = "8"
+                            $env:MAX_LINES = "-1"
+                            $generatorProc = Start-Process -FilePath $generatorExe `
+                                -WorkingDirectory (Split-Path -Parent $generatorExe) `
+                                -RedirectStandardOutput $generatorOut `
+                                -RedirectStandardError $generatorErr `
+                                -PassThru -WindowStyle Hidden
+                        } finally {
+                            foreach ($key in @("PORT", "KEEPER_PATH", "MAX_ATTEMPTS", "MAX_LINES")) {
+                                if ($null -eq $savedEnv[$key]) {
+                                    Remove-Item "Env:$key" -ErrorAction SilentlyContinue
+                                } else {
+                                    Set-Item "Env:$key" $savedEnv[$key]
+                                }
+                            }
+                        }
+                    } catch {
+                        Write-SupervisorLog "generator service failed to start: $($_.Exception.Message)"
+                    }
+                    $generatorRetryAt = (Get-Date).AddSeconds(5)
+                }
+            }
+        }
+
         if ($tunnelEnabled) {
             if (-not $tunnelProc -or $tunnelProc.HasExited) {
                 if ($tunnelProc -and $tunnelProc.HasExited) {
@@ -209,6 +262,7 @@ try {
 } finally {
     Write-SupervisorLog "runner stopping; cleaning up child processes"
     Stop-ChildProcess $botProc
+    Stop-ChildProcess $generatorProc
     Stop-ChildProcess $tunnelProc
     $mutex.ReleaseMutex()
     $mutex.Dispose()

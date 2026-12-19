@@ -109,18 +109,34 @@ AI Chat gives your server an opinionated, lowercase, dry-humoured regular. The
 personality brief lives in **AI Chat → Personality** and can be edited like any
 other setting; tone cues and relevant memory notes are layered on at reply time.
 
-It uses any OpenAI-compatible chat-completions endpoint. Configure it in `.env`:
+It can use any OpenAI-compatible chat-completions endpoint, or the self-hosted
+[GenAi markov generator service](https://gitlab.com/genai-bot/generator-service).
+Configure the provider in `.env`:
 
 ```env
 AI_API_KEY=your-provider-key
 # Optional: OpenRouter, a local model, or another compatible endpoint
 # AI_API_BASE=https://openrouter.ai/api/v1
 # Local models don't need a key: AI_API_BASE=http://127.0.0.1:11434/v1
+
+# Optional: local GenAi generator service replaces paid replies with
+# markov output built from the opted-in learned corpus.
+# GENAI_GENERATOR_URL=http://127.0.0.1:3000
 ```
+
+When `GENAI_GENERATOR_URL` is set, `run_forever.ps1` supervises the local
+`genai_generator.exe` under `%LOCALAPPDATA%\THE FLUSSINATOR\bin\genai_generator`
+on `127.0.0.1:3000` (loopback only). Before each request THE FLUSSINATOR mirrors
+the channel's opted-in, retention-limited learned corpus into
+`data/generator_keeper/{channel_id}.txt`; the service builds its markov model
+from those messages and returns JSON strings. If the service is missing,
+stopped or errors, replies fall back to the built-in local Markov and fallback
+voice instead of going silent.
 
 Then pick a model in the dashboard (for example `gpt-4o-mini` or
 `openai/gpt-4o-mini`) and **Test reply**. The bot must be connected to Discord
-for live replies.
+for live replies. With the generator service enabled, **Test reply** posts a
+generated line from the learned corpus instead.
 
 - **Short-term context** is kept in RAM per channel and disappears on restart.
 - **Long-term memory** stores only durable notes (preferences, hobbies, running
@@ -152,7 +168,9 @@ for live replies.
   fallback voice and keeps answering direct mentions, replies and `/ask` in
   lowercase instead of going silent. It cools down before retrying the provider
   so a dead account doesn't slow every reply, and learned Markov generation keeps
-  working from the stored corpus.
+  working from the stored corpus. The self-hosted GenAi generator service is the
+  primary free path when `GENAI_GENERATOR_URL` is configured and its failures
+  fall back to local Markov automatically.
 - **Reply awareness:** replying directly to one of THE FLUSSINATOR's messages
   counts as direct conversation — no mention needed. The bot resolves the quoted
   message (falling back to its recent sent-message cache if Discord's cache is
@@ -168,8 +186,10 @@ for live replies.
 
 #### GenAI-inspired learned reading and auto-generation
 
-Non-image generation features inspired by GenAI's public feature list, implemented
-locally with a Markov chain (`core/markov.py`):
+Non-image generation features inspired by GenAI's public feature list. Replies
+and `/generate` use the self-hosted GenAi generator service when configured
+(`core/generator_service.py`); the built-in Markov chain (`core/markov.py`) is
+the local fallback and works with no external process:
 
 - **Opt-in reading only:** `read_messages` is off by default, and only channels in
   `read_channels` are ever stored. Channel locks, `/ignore-me` opt-outs, filter
@@ -221,6 +241,7 @@ core/config.py         defaults + validation for every module
 core/ai.py             persona prompt, tone detection, provider client and memory parsing
 core/behavior.py       aggregate channel rhythm learning and adaptive auto-chat pacing
 core/markov.py         tokenizer, Markov chain, dialogue and b*tthurts generators, output sanitizer
+core/generator_service.py client + keeper sync for the self-hosted GenAi generator service
 core/i18n.py           localization seam for learned-generation status strings
 core/demo.py           demo guild, channels, roles, activity
 server/auth.py         server-side sessions, password check and brute-force guard
@@ -363,6 +384,10 @@ Useful environment variables (`.env`):
 | `FLUSSINATOR_TUNNEL` | `on` | Set to `off` to skip the Cloudflare tunnel in `run_forever.ps1` |
 | `AI_API_KEY` | — | Key for the AI Chat provider (any OpenAI-compatible endpoint) |
 | `AI_API_BASE` | `https://api.openai.com/v1` | Chat-completions base URL; point it at OpenRouter or a local model |
+| `GENAI_GENERATOR_URL` | — | Base URL of the local GenAi generator service (for example `http://127.0.0.1:3000`); enables it for replies and `/generate` |
+| `GENAI_GENERATOR_PORT` | `3000` | Port `run_forever.ps1` passes to the supervised generator service (`PORT`) |
+| `GENAI_GENERATOR_KEEPER_PATH` | `data/generator_keeper` | Keeper folder where opted-in channel corpus files are written (must match the service's `KEEPER_PATH`) |
+| `FLUSSINATOR_GENERATOR` | `on` | Set to `off` to stop `run_forever.ps1` supervising the generator service |
 
 ---
 

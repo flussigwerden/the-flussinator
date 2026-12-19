@@ -9,6 +9,7 @@ import discord
 from bot.cogs.ai_chat import AIChat, CLARIFY_FALLBACK
 from core.ai import AIError
 from core.config import DEFAULT_MODULES
+from core.generator_service import GeneratorServiceError
 
 BOT_ID = 999
 GUILD_ID = 1
@@ -27,6 +28,9 @@ class _Store:
 
 
 class _DB:
+    def __init__(self):
+        self.corpus_rows: list[dict] = []
+
     async def is_ai_channel_locked(self, guild_id: int, channel_id: int) -> bool:
         return False
 
@@ -35,6 +39,9 @@ class _DB:
 
     async def purge_ai_behavior(self, guild_id: int, days: int) -> int:
         return 0
+
+    async def list_ai_corpus(self, guild_id: int, channel_id: int | None = None, *, limit: int = 4000):
+        return list(self.corpus_rows)
 
 
 class _Channel:
@@ -150,6 +157,74 @@ def test_provider_outage_cooldown_skips_extra_api_calls() -> None:
         assert entry["content"] == entry["content"].lower()
         assert len(entry["content"].split()) >= 5
     assert channel.sent[0]["content"] != channel.sent[1]["content"]
+
+
+class _FakeGenerator:
+    configured = True
+    base_url = "http://127.0.0.1:3000"
+
+    def __init__(self, replies: list[str] | None = None):
+        self.replies = list(replies or ["the server is lagging again but honestly same"])
+        self.calls: list[dict] = []
+
+    async def generate(self, channel_id, **kwargs):
+        self.calls.append({"channel_id": channel_id, **kwargs})
+        return list(self.replies)
+
+    async def aclose(self) -> None:
+        pass
+
+
+class _FailingGenerator(_FakeGenerator):
+    async def generate(self, channel_id, **kwargs):
+        self.calls.append({"channel_id": channel_id, **kwargs})
+        raise GeneratorServiceError("Couldn't reach the generator service.")
+
+
+def test_generator_service_replaces_provider_for_replies(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(channel, "<@999> what do you think?", mentions=[mention])
+    cog, client = _make_cog()
+    fake = _FakeGenerator(["the server is lagging again but honestly same"])
+    cog.generator = fake  # type: ignore[assignment]
+    cog.bot.db.corpus_rows = [
+        {"content": "the server is lagging again", "author_name": "Mika"},
+        {"content": "honestly same every night", "author_name": "Mika"},
+    ]
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert client.calls == []
+    assert len(fake.calls) == 1
+    assert fake.calls[0]["channel_id"] == CHANNEL_ID
+    assert fake.calls[0]["count"] == 3
+    assert (tmp_path / f"{CHANNEL_ID}.txt").read_text(encoding="utf-8").splitlines() == [
+        "the server is lagging again",
+        "honestly same every night",
+    ]
+    assert len(channel.sent) == 1
+    assert channel.sent[0]["content"] == "the server is lagging again but honestly same"
+    assert channel.sent[0]["reference"] is message
+
+
+def test_generator_service_failure_falls_back_without_calling_provider(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(channel, "<@999> are you there?", mentions=[mention])
+    cog, client = _make_cog()
+    cog.generator = _FailingGenerator()  # type: ignore[assignment]
+    cog.bot.db.corpus_rows = [{"content": "hello world", "author_name": "Mika"}]
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert client.calls == []
+    assert len(channel.sent) == 1
+    content = channel.sent[0]["content"]
+    assert content == content.lower()
+    assert len(content.split()) >= 5
 
 
 def _make_cog(reply: str | list[str] = "fair, but i'd still eat it.", *, cooldown_seconds: int = 0):

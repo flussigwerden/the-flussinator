@@ -30,8 +30,14 @@ from core.ai import (
     provider_config,
 )
 from core.behavior import BehaviorTracker, ChatDecision, Observation, reply_token_budget
+from core.generator_service import (
+    GeneratorServiceClient,
+    GeneratorServiceError,
+    write_keeper_file,
+)
 from core.i18n import translate
 from core.markov import (
+    COMPLAINT_RE,
     GenerationError,
     generate_butthurts,
     generate_dialogue,
@@ -86,6 +92,7 @@ class AIChat(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self.client = AIClient()
+        self.generator = GeneratorServiceClient()
         # Short-term context stays in RAM on purpose: it is not a transcript.
         self._history: dict[int, list[dict[str, str]]] = {}
         # Recent messages the bot sent (channel_id, message_id) -> text, so
@@ -153,6 +160,7 @@ class AIChat(commands.Cog):
         except Exception:  # noqa: BLE001
             log.debug("Could not flush AI observations during unload", exc_info=True)
         await self.client.aclose()
+        await self.generator.aclose()
 
     @property
     def cfg(self) -> dict[str, Any]:
@@ -416,34 +424,54 @@ class AIChat(commands.Cog):
         texts = [str(row["content"]) for row in rows if str(row["content"] or "").strip()]
         if not texts:
             raise GenerationError("Not enough learned messages yet.")
-        rng = self._rng
-        if mode == "dialogue":
-            grouped: dict[str, list[str]] = defaultdict(list)
-            for row in rows:
-                content = str(row["content"] or "").strip()
-                if content:
-                    grouped[str(row["author_name"] or "member")].append(content)
-            raw = generate_dialogue(grouped, rng, lines=max(2, min(DIALOGUE_MAX_LINES, lines)))
-        elif mode == "butthurts":
-            raw = generate_butthurts(texts, rng)
-        else:
-            draft = generate_message(texts, rng)
-            backend = str(cfg.get("auto_generate_backend") or "markov")
-            raw = draft
-            if (
-                backend in {"ai", "hybrid"}
-                and self.client.configured
-                and self._provider_ready()
-            ):
-                try:
-                    raw = await self._ai_refine_generation(
-                        guild, cfg, texts, draft=draft if backend == "hybrid" else None
-                    )
-                except (AIError, GenerationError) as exc:
-                    if isinstance(exc, AIError):
-                        self._mark_provider_down(exc)
-                    log.debug("Falling back to Markov output: %s", exc)
-                    raw = draft
+        raw: str | None = None
+        if self.generator.configured:
+            try:
+                raw = await self._service_generate(
+                    guild.id,
+                    int(channel.id),
+                    cfg,
+                    mode=mode,
+                    lines=lines,
+                    rows=rows,
+                    texts=texts,
+                )
+            except GeneratorServiceError as exc:
+                log.info(
+                    "Generator service failed for %s: %s; falling back locally",
+                    channel.id,
+                    exc,
+                )
+        if raw is None:
+            rng = self._rng
+            if mode == "dialogue":
+                grouped: dict[str, list[str]] = defaultdict(list)
+                for row in rows:
+                    content = str(row["content"] or "").strip()
+                    if content:
+                        grouped[str(row["author_name"] or "member")].append(content)
+                raw = generate_dialogue(grouped, rng, lines=max(2, min(DIALOGUE_MAX_LINES, lines)))
+            elif mode == "butthurts":
+                raw = generate_butthurts(texts, rng)
+            else:
+                draft = generate_message(texts, rng)
+                backend = str(cfg.get("auto_generate_backend") or "markov")
+                raw = draft
+                if (
+                    backend in {"ai", "hybrid"}
+                    and self.client.configured
+                    and self._provider_ready()
+                    and not self.generator.configured
+                ):
+                    try:
+                        raw = await self._ai_refine_generation(
+                            guild, cfg, texts, draft=draft if backend == "hybrid" else None
+                        )
+                    except (AIError, GenerationError) as exc:
+                        if isinstance(exc, AIError):
+                            self._mark_provider_down(exc)
+                        log.debug("Falling back to Markov output: %s", exc)
+                        raw = draft
         cleaned = sanitize_generated(
             raw,
             strip_mentions=bool(cfg.get("strip_mentions", True)),
@@ -824,6 +852,150 @@ class AIChat(commands.Cog):
         choices = [line for line in options if line != previous] or list(options)
         return self._rng.choice(choices)
 
+    @staticmethod
+    def _dialogue_names(rows: list[Any]) -> list[str]:
+        counts: dict[str, int] = defaultdict(int)
+        for row in rows:
+            try:
+                name = str(row["author_name"] or "").strip()
+            except (KeyError, IndexError, TypeError):
+                name = ""
+            if name:
+                counts[name] += 1
+        names: list[str] = []
+        for raw_name, _count in sorted(
+            counts.items(), key=lambda item: item[1], reverse=True
+        ):
+            cleaned = re.sub(r"[@`*_~|<>#:\[\]()]", "", raw_name).strip()[:32]
+            if cleaned and cleaned not in names:
+                names.append(cleaned)
+            if len(names) == 2:
+                break
+        if not names:
+            return ["member", "member"]
+        if len(names) == 1:
+            return [names[0], names[0]]
+        return names
+
+    async def _service_generate(
+        self,
+        guild_id: int,
+        channel_id: int,
+        cfg: dict[str, Any],
+        *,
+        mode: str = "message",
+        lines: int = 4,
+        rows: list[Any] | None = None,
+        texts: list[str] | None = None,
+    ) -> str:
+        """Generate text with the GenAi generator service from synced keeper files."""
+        if rows is None:
+            rows = await self.bot.db.list_ai_corpus(  # type: ignore[attr-defined]
+                guild_id, int(channel_id), limit=4000
+            )
+        if texts is None:
+            texts = [str(row["content"]) for row in rows if str(row["content"] or "").strip()]
+        if not texts:
+            raise GeneratorServiceError("No learned messages for this channel yet.")
+        samples = texts
+        if mode == "butthurts":
+            complaints = [text for text in texts if COMPLAINT_RE.search(text)]
+            if len(complaints) >= 2:
+                samples = complaints
+        try:
+            write_keeper_file(channel_id, samples)
+        except OSError as exc:
+            raise GeneratorServiceError("Could not write the generator keeper file.") from exc
+        max_symbols = max(80, min(600, int(cfg.get("max_tokens") or 220)))
+        filter_links = bool(cfg.get("strip_links", True))
+        strip_mentions = bool(cfg.get("strip_mentions", True))
+        if mode == "dialogue":
+            limit = max(2, min(DIALOGUE_MAX_LINES, int(lines)))
+            generated: list[str] = []
+            while len(generated) < limit:
+                want = min(5, limit - len(generated))
+                batch = await self.generator.generate(
+                    int(channel_id),
+                    max_symbols=min(180, max_symbols),
+                    count=want,
+                    key_size=1,
+                    filter_links=filter_links,
+                )
+                generated.extend(batch)
+                if len(generated) >= limit or not batch:
+                    break
+            names = self._dialogue_names(rows)
+            out: list[str] = []
+            total_chars = 0
+            for index, raw in enumerate(generated[:limit]):
+                cleaned = sanitize_generated(
+                    raw, strip_mentions=strip_mentions, strip_links=filter_links
+                )
+                cleaned = " ".join(cleaned.split()).strip()
+                if not cleaned:
+                    continue
+                line = f"{names[index % len(names)]}: {cleaned}"
+                if total_chars + len(line) > 900:
+                    break
+                out.append(line)
+                total_chars += len(line) + 1
+            if not out:
+                raise GeneratorServiceError("The generator service returned no usable dialogue.")
+            return "\n".join(out)
+        count = 5 if mode == "butthurts" else 3
+        batch = await self.generator.generate(
+            int(channel_id),
+            max_symbols=max_symbols,
+            count=count,
+            key_size=1,
+            filter_links=filter_links,
+        )
+        cleaned_lines: list[str] = []
+        for raw in batch:
+            cleaned = sanitize_generated(
+                raw, strip_mentions=strip_mentions, strip_links=filter_links
+            )
+            cleaned = " ".join(cleaned.split()).strip()
+            if cleaned:
+                cleaned_lines.append(cleaned)
+        if not cleaned_lines:
+            raise GeneratorServiceError("The generator service returned no usable text.")
+        if mode == "butthurts":
+            text = next(
+                (line for line in cleaned_lines if COMPLAINT_RE.search(line)),
+                cleaned_lines[0],
+            )
+            if not COMPLAINT_RE.search(text) and not text.endswith(("?", "!")):
+                text = f"{text}??"
+            return text
+        for line in cleaned_lines:
+            if len(line.split()) >= 2:
+                return line
+        return cleaned_lines[0]
+
+    async def _generator_reply(
+        self,
+        guild: discord.Guild,
+        channel: Any,
+        cfg: dict[str, Any],
+        *,
+        ambient: bool,
+        history: list[dict[str, str]],
+    ) -> str | None:
+        try:
+            raw = await self._service_generate(guild.id, int(channel.id), cfg, mode="message")
+        except GeneratorServiceError as exc:
+            log.info("Generator service reply failed in %s: %s", channel.id, exc)
+            return None
+        candidate = self._clean(raw).replace("\n", " ").strip()
+        if not candidate:
+            return None
+        if ambient:
+            return candidate if not self._is_skip(candidate) else None
+        if not self._needs_reply_retry(candidate, history):
+            return candidate
+        return None
+
     # ------------------------------------------------------------- behavior
     def _style_payload(
         self,
@@ -983,7 +1155,11 @@ class AIChat(commands.Cog):
         if cfg.get("respond_mode") != "channel":
             return
         # Ambient chatting needs a working brain. Don't announce missing keys.
-        if not self.client.configured or not self._provider_ready():
+        if self.generator.configured:
+            brain_ready = True
+        else:
+            brain_ready = self.client.configured and self._provider_ready()
+        if not brain_ready:
             return
         decision = self.tracker.decide_ambient(
             guild.id,
@@ -1058,64 +1234,75 @@ class AIChat(commands.Cog):
         request_messages = messages
         last_error: AIError | None = None
         saw_degenerate = False
-        if not self._provider_ready():
-            last_error = AIError(
-                self._provider_down_reason or "The AI provider is temporarily unavailable."
+        if self.generator.configured:
+            # The self-hosted GenAi generator service replaces the paid API.
+            reply = await self._generator_reply(
+                guild, message.channel, cfg, ambient=ambient, history=history
             )
-        else:
-            for attempt in range(2):
-                try:
-                    raw_reply = await call_model(request_messages)
-                except AIError as exc:
-                    last_error = exc
-                    self._mark_provider_down(exc)
-                    log.warning(
-                        "AI reply failed in %s (attempt %s/2): %s; using local fallback",
-                        message.channel.id,
-                        attempt + 1,
-                        exc,
-                    )
-                    if ambient or attempt == 1 or self._provider_failure_is_outage(exc):
-                        break
-                    continue
-                last_error = None
-                candidate = self._clean(raw_reply)
-                if ambient and (not candidate or self._is_skip(candidate)):
-                    reply = None
-                    break
-                if not self._needs_reply_retry(candidate, history):
-                    reply = candidate
-                    break
-                saw_degenerate = True
-                if attempt == 1:
-                    reply = None
-                    break
-                request_messages = [
-                    *messages,
-                    {"role": "assistant", "content": candidate or "(empty)"},
-                    {
-                        "role": "user",
-                        "content": (
-                            "(that draft was empty, too short, repetitive or didn't answer them. "
-                            "Write a complete natural reply of at least one full sentence. "
-                            "If you are confused or unsure what they meant, ask one short clarifying question.)"
-                        ),
-                    },
-                ]
-
-        if reply is None:
-            if ambient:
-                if last_error is None:
-                    # Count the skipped attempt so the bot doesn't hover over the same chat.
+            if reply is None:
+                if ambient:
                     self.tracker.note_bot_message(guild.id, message.channel.id, ambient=True)
-                return
-            if saw_degenerate or last_error is None:
-                # Keep the conversation alive in character instead of going silent.
-                reply = CLARIFY_FALLBACK
-            else:
-                # The provider is out of credits or otherwise unavailable. Stay
-                # in the channel with a local reply instead of going silent.
+                    return
                 reply = self._local_fallback(history, content)
+        else:
+            if not self._provider_ready():
+                last_error = AIError(
+                    self._provider_down_reason or "The AI provider is temporarily unavailable."
+                )
+            else:
+                for attempt in range(2):
+                    try:
+                        raw_reply = await call_model(request_messages)
+                    except AIError as exc:
+                        last_error = exc
+                        self._mark_provider_down(exc)
+                        log.warning(
+                            "AI reply failed in %s (attempt %s/2): %s; using local fallback",
+                            message.channel.id,
+                            attempt + 1,
+                            exc,
+                        )
+                        if ambient or attempt == 1 or self._provider_failure_is_outage(exc):
+                            break
+                        continue
+                    last_error = None
+                    candidate = self._clean(raw_reply)
+                    if ambient and (not candidate or self._is_skip(candidate)):
+                        reply = None
+                        break
+                    if not self._needs_reply_retry(candidate, history):
+                        reply = candidate
+                        break
+                    saw_degenerate = True
+                    if attempt == 1:
+                        reply = None
+                        break
+                    request_messages = [
+                        *messages,
+                        {"role": "assistant", "content": candidate or "(empty)"},
+                        {
+                            "role": "user",
+                            "content": (
+                                "(that draft was empty, too short, repetitive or didn't answer them. "
+                                "Write a complete natural reply of at least one full sentence. "
+                                "If you are confused or unsure what they meant, ask one short clarifying question.)"
+                            ),
+                        },
+                    ]
+
+            if reply is None:
+                if ambient:
+                    if last_error is None:
+                        # Count the skipped attempt so the bot doesn't hover over the same chat.
+                        self.tracker.note_bot_message(guild.id, message.channel.id, ambient=True)
+                    return
+                if saw_degenerate or last_error is None:
+                    # Keep the conversation alive in character instead of going silent.
+                    reply = CLARIFY_FALLBACK
+                else:
+                    # The provider is out of credits or otherwise unavailable. Stay
+                    # in the channel with a local reply instead of going silent.
+                    reply = self._local_fallback(history, content)
 
         history.append({"role": "assistant", "content": reply})
         self._trim_history(history, cfg)
@@ -1153,6 +1340,8 @@ class AIChat(commands.Cog):
         author_line: str,
         reply: str,
     ) -> None:
+        if self.generator.configured:
+            return
         if not cfg.get("memory_enabled"):
             return
         if len(author_line) < 40:
@@ -1334,7 +1523,9 @@ class AIChat(commands.Cog):
         mode = "auto-chat" if cfg.get("respond_mode") == "channel" else "mentions only"
         provider = provider_config()
         model = cfg.get("model") or "gpt-4o-mini"
-        if not provider.configured:
+        if self.generator.configured:
+            brain = f"GenAi generator service ({self.generator.base_url})"
+        elif not provider.configured:
             brain = "not connected — set AI_API_KEY"
         elif self._provider_ready():
             brain = f"{provider.label} · {model}"
@@ -1412,50 +1603,57 @@ class AIChat(commands.Cog):
         request_messages = messages
         last_error: AIError | None = None
         saw_degenerate = False
-        if not self._provider_ready():
-            last_error = AIError(
-                self._provider_down_reason or "The AI provider is temporarily unavailable."
+        if self.generator.configured:
+            reply = await self._generator_reply(
+                guild, ctx.channel, cfg, ambient=False, history=history
             )
+            if reply is None:
+                reply = self._local_fallback(history, question)
         else:
-            for attempt in range(2):
-                try:
-                    raw = await self.client.complete(
-                        request_messages, model=model, temperature=temperature, max_tokens=max_tokens
-                    )
-                except AIError as exc:
-                    last_error = exc
-                    self._mark_provider_down(exc)
-                    log.warning("AI /ask failed: %s; using local fallback", exc)
-                    if attempt == 0 and not self._provider_failure_is_outage(exc):
+            if not self._provider_ready():
+                last_error = AIError(
+                    self._provider_down_reason or "The AI provider is temporarily unavailable."
+                )
+            else:
+                for attempt in range(2):
+                    try:
+                        raw = await self.client.complete(
+                            request_messages, model=model, temperature=temperature, max_tokens=max_tokens
+                        )
+                    except AIError as exc:
+                        last_error = exc
+                        self._mark_provider_down(exc)
+                        log.warning("AI /ask failed: %s; using local fallback", exc)
+                        if attempt == 0 and not self._provider_failure_is_outage(exc):
+                            continue
+                        break
+                    last_error = None
+                    candidate = self._clean(raw)
+                    if not self._needs_reply_retry(candidate, history):
+                        reply = candidate
+                        break
+                    saw_degenerate = True
+                    if attempt == 0:
+                        request_messages = [
+                            *messages,
+                            {"role": "assistant", "content": candidate or "(empty)"},
+                            {
+                                "role": "user",
+                                "content": (
+                                    "(that draft was empty, too short, repetitive or didn't answer them. "
+                                    "Write a complete natural reply of at least one full sentence. "
+                                    "If you are confused or unsure what they meant, ask one short clarifying question.)"
+                                ),
+                            },
+                        ]
                         continue
                     break
-                last_error = None
-                candidate = self._clean(raw)
-                if not self._needs_reply_retry(candidate, history):
-                    reply = candidate
-                    break
-                saw_degenerate = True
-                if attempt == 0:
-                    request_messages = [
-                        *messages,
-                        {"role": "assistant", "content": candidate or "(empty)"},
-                        {
-                            "role": "user",
-                            "content": (
-                                "(that draft was empty, too short, repetitive or didn't answer them. "
-                                "Write a complete natural reply of at least one full sentence. "
-                                "If you are confused or unsure what they meant, ask one short clarifying question.)"
-                            ),
-                        },
-                    ]
-                    continue
-                break
 
-        if reply is None:
-            if saw_degenerate or last_error is None:
-                reply = CLARIFY_FALLBACK
-            else:
-                reply = self._local_fallback(history, question)
+            if reply is None:
+                if saw_degenerate or last_error is None:
+                    reply = CLARIFY_FALLBACK
+                else:
+                    reply = self._local_fallback(history, question)
         history.append({"role": "assistant", "content": reply})
         self._trim_history(history, cfg)
         await ctx.send(reply, allowed_mentions=discord.AllowedMentions.none())
@@ -1638,6 +1836,24 @@ class AIChat(commands.Cog):
         cfg = self.cfg
         if not cfg.get("enabled"):
             return False, "Turn on the AI Chat module first."
+        if self.generator.configured:
+            channel = await self._pick_test_channel(guild, cfg)
+            if channel is None:
+                return False, "No writable, unlocked text channel was found."
+            try:
+                raw = await self._service_generate(guild.id, channel.id, cfg, mode="message")
+            except GeneratorServiceError as exc:
+                return False, str(exc)
+            sent = await safe_send(
+                channel,
+                content=self._clean(raw),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            if sent is None:
+                return False, f"Couldn't post in #{channel.name}."
+            self._remember_bot_message(channel.id, sent)
+            self.tracker.note_bot_message(guild.id, channel.id, ambient=False)
+            return True, f"Test reply sent to #{channel.name} via the generator service."
         if not self.client.configured:
             return (
                 False,
