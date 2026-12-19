@@ -84,6 +84,15 @@ LOCAL_FALLBACK_GENERAL = (
     "i'm around and listening. tell me what's going on and i'll keep up.",
 )
 GREETING_RE = re.compile(r"^(?:hi|hey|hello|yo|sup|what'?s up)\b", re.IGNORECASE)
+GENAI_FLAVOR_MOODS = (
+    "deadpan and clipped",
+    "playfully unhinged",
+    "dryly sarcastic",
+    "conspiratorially weird",
+    "scrappy and blunt",
+    "casual and a little feral",
+)
+GENAI_FLAVOR_SAMPLE_LIMIT = 4
 
 
 class AIChat(commands.Cog):
@@ -997,6 +1006,158 @@ class AIChat(commands.Cog):
                 return candidate
         return None
 
+    async def _genai_flavor_lines(
+        self,
+        guild_id: int,
+        channel_id: int,
+        cfg: dict[str, Any],
+        *,
+        count: int = 5,
+    ) -> list[str]:
+        """Random learned GenAi lines used as chaotic flavor for a semantic reply."""
+        if not self.generator.configured:
+            return []
+        try:
+            rows = await self.bot.db.list_ai_corpus(  # type: ignore[attr-defined]
+                guild_id, int(channel_id), limit=4000
+            )
+        except Exception:  # noqa: BLE001
+            return []
+        texts = [str(row["content"]) for row in rows if str(row["content"] or "").strip()]
+        if not texts:
+            return []
+        filter_links = bool(cfg.get("strip_links", True))
+        strip_mentions = bool(cfg.get("strip_mentions", True))
+        batch: list[str] = []
+        try:
+            write_keeper_file(int(channel_id), texts)
+            batch = await self.generator.generate(
+                int(channel_id),
+                max_symbols=max(80, min(600, int(cfg.get("max_tokens") or 220))),
+                count=max(1, min(5, int(count))),
+                key_size=1,
+                filter_links=filter_links,
+            )
+        except Exception as exc:  # noqa: BLE001 - service down: local Markov still gives flavor
+            log.debug("Generator flavor samples unavailable in %s: %s", channel_id, exc)
+        if not batch:
+            try:
+                batch = [generate_message(texts, self._rng) for _ in range(max(1, count))]
+            except GenerationError:
+                batch = []
+        lines: list[str] = []
+        seen: set[str] = set()
+        for raw in batch:
+            cleaned = sanitize_generated(
+                raw, strip_mentions=strip_mentions, strip_links=filter_links
+            )
+            cleaned = self._clean(" ".join(cleaned.split()).strip())
+            if not cleaned or cleaned in seen or self._needs_reply_retry(cleaned, []):
+                continue
+            seen.add(cleaned)
+            lines.append(cleaned)
+        return lines
+
+    def _semantic_flavor_prompt(self, samples: list[str]) -> str:
+        mood = self._rng.choice(GENAI_FLAVOR_MOODS)
+        parts = [
+            "",
+            "",
+            "## Genai comprehension layer",
+            f"Random genai mood for this reply: {mood}.",
+            (
+                "Your voice comes from a Genai Markov brain: chaotic, weird and unpredictable in "
+                "wording. But first actually comprehend what the member said or asked, then answer "
+                "that directly and appropriately."
+            ),
+        ]
+        if samples:
+            parts.append(
+                "Random lines your Genai brain just produced from this channel's learned corpus "
+                "(flavor only, not facts):"
+            )
+            parts.extend(f"- {line}" for line in samples)
+            parts.append(
+                "Borrow their rhythm, strange phrasing or sudden tangent when it lands, but never "
+                "let a sample replace or derail the real answer. Don't copy one unless it truly "
+                "answers them."
+            )
+        parts.extend(
+            [
+                "- If they asked a question, answer the question itself.",
+                "- If they made a statement, joke or complaint, respond to their actual point.",
+                "- Don't give a generic reaction when a real answer exists.",
+                "- Stay lowercase and natural. Write one to four complete sentences. Output only the reply.",
+            ]
+        )
+        return "\n".join(parts)
+
+    async def _semantic_reply(
+        self,
+        guild: discord.Guild,
+        channel: Any,
+        cfg: dict[str, Any],
+        messages: list[dict[str, str]],
+        *,
+        history: list[dict[str, str]],
+        max_tokens: int,
+    ) -> str | None:
+        """Comprehend the message with the AI model, flavored by random GenAi lines.
+
+        Returns None when the provider is disabled, cooling down or fails so the
+        caller can use the pure GenAi generator voice instead.
+        """
+        if not self.generator.configured:
+            return None
+        if not self.client.configured or not self._provider_ready():
+            return None
+        samples = await self._genai_flavor_lines(guild.id, int(channel.id), cfg)
+        if samples:
+            samples = self._rng.sample(samples, min(len(samples), GENAI_FLAVOR_SAMPLE_LIMIT))
+        base_system = str(messages[0].get("content") or "") if messages else ""
+        request_messages = [
+            {"role": "system", "content": base_system + self._semantic_flavor_prompt(samples)},
+            *messages[1:],
+        ]
+        model = str(cfg.get("model") or "gpt-4o-mini")
+        temperature = float(cfg.get("temperature") or 0.85)
+        budget = max(120, min(500, int(max_tokens or 220)))
+        for attempt in range(2):
+            try:
+                raw = await self.client.complete(
+                    request_messages,
+                    model=model,
+                    temperature=temperature,
+                    max_tokens=budget,
+                )
+            except AIError as exc:
+                self._mark_provider_down(exc)
+                log.warning(
+                    "Semantic GenAi reply failed in %s: %s; using Markov voice",
+                    getattr(channel, "id", "?"),
+                    exc,
+                )
+                if self._provider_failure_is_outage(exc):
+                    return None
+                continue
+            candidate = self._clean(raw).replace("\n", " ").strip()
+            if candidate and not self._needs_reply_retry(candidate, history):
+                return candidate
+            if attempt == 0:
+                request_messages = [
+                    *request_messages,
+                    {"role": "assistant", "content": candidate or "(empty)"},
+                    {
+                        "role": "user",
+                        "content": (
+                            "(that draft was empty, too short, repetitive or a stray token. Answer "
+                            "what the member actually said in one to four complete lowercase "
+                            "sentences, keep the genai flavor, and never reply with one word.)"
+                        ),
+                    },
+                ]
+        return None
+
     async def _generator_reply(
         self,
         guild: discord.Guild,
@@ -1271,10 +1432,21 @@ class AIChat(commands.Cog):
         last_error: AIError | None = None
         saw_degenerate = False
         if self.generator.configured:
-            # The self-hosted GenAi generator service replaces the paid API.
-            reply = await self._generator_reply(
-                guild, message.channel, cfg, ambient=ambient, history=history
-            )
+            # Direct messages get AI comprehension while random GenAi lines
+            # flavor the voice. Ambient chat stays pure GenAi randomness.
+            if not ambient:
+                reply = await self._semantic_reply(
+                    guild,
+                    message.channel,
+                    cfg,
+                    messages,
+                    history=history,
+                    max_tokens=max_tokens,
+                )
+            if reply is None:
+                reply = await self._generator_reply(
+                    guild, message.channel, cfg, ambient=ambient, history=history
+                )
             if reply is None:
                 if ambient:
                     self.tracker.note_bot_message(guild.id, message.channel.id, ambient=True)
@@ -1563,6 +1735,8 @@ class AIChat(commands.Cog):
         model = cfg.get("model") or "gpt-4o-mini"
         if self.generator.configured:
             brain = f"GenAi generator service ({self.generator.base_url})"
+            if self.client.configured and self._provider_ready():
+                brain += f" + {provider.label} comprehension"
         elif not provider.configured:
             brain = "not connected — set AI_API_KEY"
         elif self._provider_ready():
@@ -1642,9 +1816,18 @@ class AIChat(commands.Cog):
         last_error: AIError | None = None
         saw_degenerate = False
         if self.generator.configured:
-            reply = await self._generator_reply(
-                guild, ctx.channel, cfg, ambient=False, history=history
+            reply = await self._semantic_reply(
+                guild,
+                ctx.channel,
+                cfg,
+                messages,
+                history=history,
+                max_tokens=max_tokens,
             )
+            if reply is None:
+                reply = await self._generator_reply(
+                    guild, ctx.channel, cfg, ambient=False, history=history
+                )
             if reply is None:
                 reply = await self._local_learned_line(guild.id, int(ctx.channel.id), cfg)
             if reply is None:

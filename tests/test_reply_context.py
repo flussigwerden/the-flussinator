@@ -103,6 +103,17 @@ def _bot_message(clean: str = "pineapple on pizza is a war crime"):
     )
 
 
+class _UnconfiguredClient:
+    configured = False
+    calls: list[dict] = []
+
+    async def complete(self, *args, **kwargs):
+        raise AssertionError("provider should not be called")
+
+    async def aclose(self) -> None:
+        pass
+
+
 class _FailingClient(_Client):
     def __init__(self, error: AIError | None = None):
         super().__init__()
@@ -213,6 +224,7 @@ def test_generator_reply_skips_degenerate_lines_in_the_batch(tmp_path, monkeypat
     mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
     message = _human_message(channel, "<@999> what do you think?", mentions=[mention])
     cog, client = _make_cog()
+    cog.client = _UnconfiguredClient()  # type: ignore[assignment]
     fake = _FakeGenerator(["hi", "@someone", "lol okay", "the server is lagging again but honestly same"])
     cog.generator = fake  # type: ignore[assignment]
     cog.bot.db.corpus_rows = [
@@ -236,6 +248,7 @@ def test_generator_all_degenerate_uses_local_markov_before_canned_fallback(
     mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
     message = _human_message(channel, "<@999> what do you think?", mentions=[mention])
     cog, client = _make_cog()
+    cog.client = _UnconfiguredClient()  # type: ignore[assignment]
     fake = _FakeGenerator(["hi", "lol okay", "why", "test", "@someone"])
     cog.generator = fake  # type: ignore[assignment]
     cog.bot.db.corpus_rows = [
@@ -255,11 +268,10 @@ def test_generator_all_degenerate_uses_local_markov_before_canned_fallback(
     assert len(content.split()) >= 2
 
 
-def test_generator_service_replaces_provider_for_replies(tmp_path, monkeypatch) -> None:
+def test_ambient_chat_uses_pure_genai_service_without_provider(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
     channel = _Channel()
-    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
-    message = _human_message(channel, "<@999> what do you think?", mentions=[mention])
+    message = _human_message(channel, "anyone else think the update is mid?")
     cog, client = _make_cog()
     fake = _FakeGenerator(["the server is lagging again but honestly same"])
     cog.generator = fake  # type: ignore[assignment]
@@ -267,8 +279,20 @@ def test_generator_service_replaces_provider_for_replies(tmp_path, monkeypatch) 
         {"content": "the server is lagging again", "author_name": "Mika"},
         {"content": "honestly same every night", "author_name": "Mika"},
     ]
+    history = [{"role": "user", "content": "Mika: anyone else think the update is mid?"}]
 
-    asyncio.run(AIChat.on_message(cog, message))
+    asyncio.run(
+        AIChat._reply(
+            cog,
+            message,
+            message.guild,
+            cog.cfg,
+            history,
+            ambient=True,
+            author_line="Mika: anyone else think the update is mid?",
+            user_content="anyone else think the update is mid?",
+        )
+    )
 
     assert client.calls == []
     assert len(fake.calls) == 1
@@ -283,22 +307,25 @@ def test_generator_service_replaces_provider_for_replies(tmp_path, monkeypatch) 
     assert channel.sent[0]["reference"] is message
 
 
-def test_generator_service_failure_falls_back_without_calling_provider(tmp_path, monkeypatch) -> None:
+def test_both_brains_failing_still_sends_local_fallback(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
     channel = _Channel()
     mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
     message = _human_message(channel, "<@999> are you there?", mentions=[mention])
-    cog, client = _make_cog()
+    cog, _ = _make_cog()
+    failing_client = _FailingClient()
+    cog.client = failing_client  # type: ignore[assignment]
     cog.generator = _FailingGenerator()  # type: ignore[assignment]
     cog.bot.db.corpus_rows = [{"content": "hello world", "author_name": "Mika"}]
 
     asyncio.run(AIChat.on_message(cog, message))
 
-    assert client.calls == []
+    assert len(failing_client.calls) == 1
     assert len(channel.sent) == 1
     content = channel.sent[0]["content"]
     assert content == content.lower()
     assert len(content.split()) >= 5
+    assert "backup" not in content
 
 
 def _make_cog(reply: str | list[str] = "fair, but i'd still eat it.", *, cooldown_seconds: int = 0):
@@ -350,6 +377,85 @@ def test_ai_chat_answers_in_secondary_guilds_too() -> None:
     assert len(client.calls) == 1
     assert len(channel.sent) == 1
     assert channel.sent[0]["content"] == "yeah, i'm here in this server too."
+
+
+def test_semantic_reply_answers_question_with_genai_flavor(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(
+        channel, "<@999> what do you think of the new update?", mentions=[mention]
+    )
+    cog, _ = _make_cog()
+    semantic = _Client("The update is Decent, though the new map feels like a weird tangent.")
+    cog.client = semantic  # type: ignore[assignment]
+    fake = _FakeGenerator(
+        [
+            "the server is lagging again but honestly same",
+            "a random tangent about pineapple pizza",
+        ]
+    )
+    cog.generator = fake  # type: ignore[assignment]
+    cog.bot.db.corpus_rows = [
+        {"content": "the server is lagging again", "author_name": "Mika"},
+        {"content": "a random tangent about pineapple pizza", "author_name": "Mika"},
+    ]
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert len(semantic.calls) == 1
+    system = semantic.calls[0]["messages"][0]["content"]
+    assert "## Genai comprehension layer" in system
+    assert "the server is lagging again but honestly same" in system
+    assert "answer the question itself" in system
+    assert len(fake.calls) == 1
+    assert fake.calls[0]["count"] == 5
+    assert (tmp_path / f"{CHANNEL_ID}.txt").read_text(encoding="utf-8").splitlines() == [
+        "the server is lagging again",
+        "a random tangent about pineapple pizza",
+    ]
+    assert len(channel.sent) == 1
+    content = channel.sent[0]["content"]
+    assert content == "the update is decent, though the new map feels like a weird tangent."
+    assert content == content.lower()
+
+
+def test_semantic_reply_retries_stray_token_before_sending(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(channel, "<@999> well?", mentions=[mention])
+    cog, _ = _make_cog()
+    semantic = _Client(["at", "honestly, the update is fine, just a weird patch."])
+    cog.client = semantic  # type: ignore[assignment]
+    cog.generator = _FakeGenerator(["the server is lagging again but honestly same"])  # type: ignore[assignment]
+    cog.bot.db.corpus_rows = [{"content": "hello world", "author_name": "Mika"}]
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert len(semantic.calls) == 2
+    assert "never reply with one word" in semantic.calls[1]["messages"][-1]["content"]
+    assert len(channel.sent) == 1
+    assert channel.sent[0]["content"] == "honestly, the update is fine, just a weird patch."
+
+
+def test_semantic_failure_falls_back_to_genai_random_line(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(channel, "<@999> what do you think?", mentions=[mention])
+    cog, _ = _make_cog()
+    failing = _FailingClient()
+    cog.client = failing  # type: ignore[assignment]
+    fake = _FakeGenerator(["the server is lagging again but honestly same"])
+    cog.generator = fake  # type: ignore[assignment]
+    cog.bot.db.corpus_rows = [{"content": "hello world", "author_name": "Mika"}]
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert len(failing.calls) == 1
+    assert len(channel.sent) == 1
+    assert channel.sent[0]["content"] == "the server is lagging again but honestly same"
 
 
 def test_reply_with_cold_cache_fetches_bot_message_and_quotes_it() -> None:

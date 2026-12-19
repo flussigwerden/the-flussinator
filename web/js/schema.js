@@ -688,7 +688,7 @@ export const MODULES = {
       {
         id: "persona",
         title: "Personality",
-        desc: "The permanent character brief and any extra notes from the owner. Edits save to the workspace and stay available even when the GenAi generator service is the default brain.",
+        desc: "The permanent character brief and any extra notes from the owner. Edits save to the workspace and shape model-written replies, comprehension and GenAi flavor.",
         fields: [
           { key: "creator_name", label: "Creator name", desc: "Used in the system prompt as the person who built THE FLUSSINATOR.", type: "text", maxlength: 80, half: true, placeholder: "Alex" },
           { key: "model", label: "Model", desc: "Any chat-completions model your provider exposes.", type: "text", maxlength: 80, half: true, placeholder: "gpt-4o-mini" },
@@ -768,7 +768,7 @@ export const MODULES = {
           {
             key: "auto_generate_backend",
             label: "Generator",
-            desc: "The self-hosted GenAi generator service is the default brain for replies and learned messages. AI polish/writes only use your configured model when the service is disabled or unavailable, and fall back to Markov on failure.",
+            desc: "The self-hosted GenAi generator service supplies the default voice and learned messages. Direct questions, mentions and /ask are comprehended by your configured model with random GenAi lines as flavor; ambient chat and learned posts stay pure GenAi randomness. Falls back to Markov on failure.",
             type: "select",
             half: true,
             options: [

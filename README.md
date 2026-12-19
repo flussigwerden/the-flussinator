@@ -117,7 +117,11 @@ other setting; tone cues and relevant memory notes are layered on at reply time.
 
 It can use any OpenAI-compatible chat-completions endpoint, or the self-hosted
 [GenAi markov generator service](https://gitlab.com/genai-bot/generator-service).
-The GenAi generator service is the default brain: configure the provider in `.env` only as a fallback/optional backend:
+The GenAi generator service is the default voice and learned-generation brain:
+direct questions, mentions, replies and `/ask` are comprehended by the configured
+model and seasoned with random GenAi flavor drawn from the channel's learned
+corpus, while ambient chat and auto-generated posts stay pure GenAi randomness.
+Configure the provider in `.env` as the comprehension layer:
 
 ```env
 AI_API_KEY=your-provider-key
@@ -125,8 +129,7 @@ AI_API_KEY=your-provider-key
 # AI_API_BASE=https://openrouter.ai/api/v1
 # Local models don't need a key: AI_API_BASE=http://127.0.0.1:11434/v1
 
-# Default: local GenAi generator service replaces paid replies with
-# markov output built from the opted-in learned corpus.
+# Default: local GenAi generator service supplies the voice and learned output.
 # GENAI_GENERATOR_URL=http://127.0.0.1:3000
 # Set GENAI_GENERATOR_URL=off to use the external AI provider instead.
 ```
@@ -137,15 +140,18 @@ The local GenAi generator service defaults to `http://127.0.0.1:3000`, and
 Before each request THE FLUSSINATOR mirrors the channel's opted-in,
 retention-limited learned corpus into
 `data/generator_keeper/{channel_id}.txt`; the service builds its markov model
-from those messages and returns JSON strings. It prefers complete,
-non-degenerate lines from each batch, retries once, and falls back to the
-built-in local Markov voice before using a short in-character reply. Set
+from those messages and returns JSON strings. Direct replies blend that GenAi
+randomness (a random mood plus fresh Markov lines from the service) with actual
+comprehension of the member's message so questions get answered instead of
+getting gibberish. For ambient chat and learned auto-generation it prefers
+complete, non-degenerate lines from each batch, retries once, and falls back to
+the built-in local Markov voice before using a short in-character reply. Set
 `GENAI_GENERATOR_URL=off` to disable the service and use the external AI
 provider only.
 
 The **Personality** section of AI Chat in the workspace stays editable at all
 times: `system_prompt` and `extra_instructions` are saved to `data/config.json`
-and apply whenever the external AI model writes or polishes a reply.
+and apply to model-written direct replies, comprehension and any AI polish.
 
 Then pick a model in the dashboard (for example `gpt-4o-mini` or
 `openai/gpt-4o-mini`) and **Test reply**. The bot must be connected to Discord
@@ -178,18 +184,21 @@ generated line from the learned corpus instead.
   going silent. The model is also instructed to keep the conversation going and
   ask for clarification when a message is confusing.
 - **Runs without credits:** if the AI provider is out of credits, rate-limited,
-  rejecting the key or unreachable, THE FLUSSINATOR switches to a built-in local
-  fallback voice and keeps answering direct mentions, replies and `/ask` in
-  lowercase instead of going silent. It cools down before retrying the provider
-  so a dead account doesn't slow every reply, and learned Markov generation keeps
-  working from the stored corpus. The self-hosted GenAi generator service is the
-  primary free path when `GENAI_GENERATOR_URL` is configured and its failures
-  fall back to local Markov automatically.
+  rejecting the key or unreachable, THE FLUSSINATOR switches to the GenAi
+  generator service's Markov voice (then a built-in local fallback voice) and
+  keeps answering direct mentions, replies and `/ask` in lowercase instead of
+  going silent. It cools down before retrying the provider so a dead account
+  doesn't slow every reply, and learned Markov generation keeps working from the
+  stored corpus. The self-hosted GenAi generator service is the primary free
+  path when `GENAI_GENERATOR_URL` is configured and its failures fall back to
+  local Markov automatically.
 - **Reply awareness:** replying directly to one of THE FLUSSINATOR's messages
   counts as direct conversation — no mention needed. The bot resolves the quoted
   message (falling back to its recent sent-message cache if Discord's cache is
   cold), passes it to the model as thread context, and answers as the next turn
-  in the member's tone and length.
+  in the member's tone and length. Direct replies are comprehended and answer
+  the actual question or point while still borrowing random GenAi phrasing;
+  ambient chat stays pure GenAi randomness.
 - **Channel locks:** members with **Manage Channels** can mute AI chat in a
   channel with `!ai lock #channel` (or `/ai lock`). Locks are stored in SQLite,
   survive restarts, and override mentions, `/ask` and auto-chat there. Unlock
@@ -200,10 +209,12 @@ generated line from the learned corpus instead.
 
 #### GenAI-inspired learned reading and auto-generation
 
-Non-image generation features inspired by GenAI's public feature list. Replies
-and `/generate` use the self-hosted GenAi generator service when configured
-(`core/generator_service.py`); the built-in Markov chain (`core/markov.py`) is
-the local fallback and works with no external process:
+Non-image generation features inspired by GenAI's public feature list. Ambient
+chat and `/generate` use the self-hosted GenAi generator service when configured
+(`core/generator_service.py`); direct replies use the configured model for
+comprehension with random GenAi lines layered in as flavor. The built-in Markov
+chain (`core/markov.py`) is the local fallback and works with no external
+process:
 
 - **Opt-in reading only:** `read_messages` is off by default, and only channels in
   `read_channels` are ever stored. Channel locks, `/ignore-me` opt-outs, filter
@@ -402,7 +413,7 @@ Useful environment variables (`.env`):
 | `FLUSSINATOR_TUNNEL` | `on` | Set to `off` to skip the Cloudflare tunnel in `run_forever.ps1` |
 | `AI_API_KEY` | — | Key for the AI Chat provider (any OpenAI-compatible endpoint) |
 | `AI_API_BASE` | `https://api.openai.com/v1` | Chat-completions base URL; point it at OpenRouter or a local model |
-| `GENAI_GENERATOR_URL` | `http://127.0.0.1:3000` | Base URL of the local GenAi generator service (default brain for replies, `/ask` and `/generate`); set to `off` to disable |
+| `GENAI_GENERATOR_URL` | `http://127.0.0.1:3000` | Base URL of the local GenAi generator service (default voice/randomness for direct replies, ambient chat, `/ask` and `/generate`); set to `off` to disable |
 | `GENAI_GENERATOR_PORT` | `3000` | Port `run_forever.ps1` passes to the supervised generator service (`PORT`) |
 | `GENAI_GENERATOR_KEEPER_PATH` | `data/generator_keeper` | Keeper folder where opted-in channel corpus files are written (must match the service's `KEEPER_PATH`) |
 | `FLUSSINATOR_GENERATOR` | `on` | Set to `off` to stop `run_forever.ps1` supervising the generator service |
