@@ -78,8 +78,14 @@ Every page is labelled, so you always know which mode you're in.
    is the easiest start while testing; you can trim permissions later.
 6. Restart `run.py`.
 
-Slash commands are synced to `GUILD_ID` on startup so they appear instantly.
-On the dashboard, **Sync commands** forces a refresh.
+Slash commands are synced to every server the bot is in on startup, and to new
+servers as soon as it joins, so they appear instantly. On the dashboard,
+**Sync commands** forces a refresh. The `GUILD_ID` server is the home server
+shown in the workspace and used by primary-only modules (AutoMod, Welcome,
+Logs, Leveling, Tickets, Temp Voice and custom commands); **AI Chat works in
+every server the bot is in**, using the configured channel allowlist and
+opt-in reading channels, with learned corpora, memory, locks and stats scoped
+per server.
 
 ---
 
@@ -387,7 +393,7 @@ Useful environment variables (`.env`):
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DISCORD_TOKEN` | — | Bot token. Blank = demo mode |
-| `GUILD_ID` | first guild | Home server for command sync and primary data |
+| `GUILD_ID` | first guild | Home server for the workspace and primary-only modules; AI Chat and slash commands work in every server the bot joins |
 | `KESTREL_DATA_DIR` | `data` | Where config and the database live |
 | `KESTREL_HOST` | `127.0.0.1` | Dashboard bind address |
 | `KESTREL_PORT` | `8000` | Dashboard port |

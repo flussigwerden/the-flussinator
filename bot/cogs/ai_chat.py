@@ -19,7 +19,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.helpers import is_primary, record_activity, resolve_channel, safe_send
+from bot.helpers import record_activity, resolve_channel, safe_send
 from core.ai import (
     AIError,
     AIClient,
@@ -1125,8 +1125,9 @@ class AIChat(commands.Cog):
         guild = message.guild
         if guild is None or message.author.bot:
             return
-        if not is_primary(self.bot, guild):
-            return
+        # AI Chat works in every server the bot is in. Each guild has its own
+        # learned corpus, memory, locks and stats; the configured channel
+        # allowlist and opt-in read_channels decide where it answers/reads.
         cfg = self.cfg
         if not cfg.get("enabled"):
             return

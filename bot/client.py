@@ -219,15 +219,35 @@ class KestrelBot(commands.Bot):
             )
         return roles
 
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        log.info("Joined guild %s (%s)", guild.name, guild.id)
+        try:
+            self.tree.copy_global_to(guild=guild)
+            await self.tree.sync(guild=guild)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Could not sync slash commands to new guild %s: %s", guild.id, exc)
+        try:
+            if self.hub is not None:
+                self.hub.record_activity(
+                    "system", "Joined a server", f"THE FLUSSINATOR joined {guild.name}."
+                )
+        except Exception:  # noqa: BLE001
+            pass
+
     async def sync_app_commands(self) -> int:
-        if self.primary_guild_id is not None:
-            guild = self.get_guild(self.primary_guild_id)
-            if guild is not None:
+        """Sync slash commands to every server the bot is in (instant per guild)."""
+        if not self.guilds:
+            synced = await self.tree.sync()
+            return len(synced)
+        count = 0
+        for guild in self.guilds:
+            try:
                 self.tree.copy_global_to(guild=guild)
                 synced = await self.tree.sync(guild=guild)
-                return len(synced)
-        synced = await self.tree.sync()
-        return len(synced)
+                count = max(count, len(synced))
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Could not sync slash commands to guild %s: %s", guild.id, exc)
+        return count
 
     def is_primary(self, guild: discord.Guild | None) -> bool:
         if guild is None:

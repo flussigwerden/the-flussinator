@@ -337,6 +337,21 @@ def _human_message(channel: _Channel, content: str, *, reference=None, mentions=
     )
 
 
+def test_ai_chat_answers_in_secondary_guilds_too() -> None:
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(channel, "<@999> you around in here too?", mentions=[mention])
+    message.guild = SimpleNamespace(id=202, name="Second Server")
+    cog, client = _make_cog("yeah, i'm here in this server too.")
+    cog.bot.is_primary = lambda _guild: False  # type: ignore[attr-defined]
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert len(client.calls) == 1
+    assert len(channel.sent) == 1
+    assert channel.sent[0]["content"] == "yeah, i'm here in this server too."
+
+
 def test_reply_with_cold_cache_fetches_bot_message_and_quotes_it() -> None:
     target = _bot_message()
     channel = _Channel(target=target)
