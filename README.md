@@ -324,9 +324,11 @@ of git and set its variables as host secrets there.
 
 ### Option B — Windows autostart (this PC)
 
-`scripts/run_forever.ps1` supervises three things while the Windows user is signed
-in: the bot + dashboard (restarted after 5 seconds if it exits), a Cloudflare
-quick tunnel (`cloudflared.exe`, auto-downloaded to
+`scripts/run_forever.ps1` supervises four things while the Windows user is signed
+in: the bot + dashboard (restarted after 5 seconds if it exits), the local GenAi
+generator service (`genai_generator.exe`, when installed at
+`%LOCALAPPDATA%\THE FLUSSINATOR\bin\genai_generator`, bound to `127.0.0.1:3000`),
+a Cloudflare quick tunnel (`cloudflared.exe`, auto-downloaded to
 `%LOCALAPPDATA%\THE FLUSSINATOR\bin` if missing) that exposes the workspace over
 HTTPS, and the public heartbeat gist. `scripts/install_autostart.ps1` registers it
 as a hidden Scheduled Task that starts at logon, never times out, and retries on
@@ -341,6 +343,7 @@ Logs go to `%LOCALAPPDATA%\THE FLUSSINATOR\logs\`:
 
 - `bot.log` — dashboard/bot output
 - `supervisor.log` — restarts, tunnel URL, health/heartbeat publishes
+- `generator.log` / `generator.err.log` — GenAi generator service output
 - `tunnel.log` — cloudflared output
 - `status.json` — last heartbeat written locally
 
@@ -351,9 +354,10 @@ Cloudflare quick-tunnel URLs are random and change whenever the tunnel restarts;
 the runner republishes the new URL automatically. Logs and heartbeat publishing
 require the `gh` CLI to be authenticated on the same Windows account (it stores
 the token in the credential manager and refreshes it automatically). Stop with
-`Stop-ScheduledTask -TaskName "THE FLUSSINATOR"`; if an old child process lingers,
-end its `python`/`cloudflared` process before starting `run.py` by hand. Use the
-task only when you are not already running `run.py` yourself.
+`Stop-ScheduledTask -TaskName "THE FLUSSINATOR"`; if old child processes linger,
+end their `python`, `genai_generator`, and `cloudflared` processes before starting
+`run.py` by hand. Use the task only when you are not already running `run.py`
+yourself.
 
 ---
 
