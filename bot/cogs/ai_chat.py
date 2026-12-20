@@ -12,7 +12,7 @@ import logging
 import random
 import re
 import time
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from typing import Any
 
 import discord
@@ -140,6 +140,32 @@ FALLBACK_FOG_OPENERS = (
     "the receipt printer spat out a prophecy about {topic}, but the ink is mostly steam.",
     "my third eye just blinked and {topic} turned into a staircase for a second.",
     "something in the walls has been practicing the word {topic} in a very bad accent.",
+    "a committee of moths has reached a verdict on {topic}, and the verdict is mostly dust.",
+    "the fog just dropped {topic} on my desk and pretended it had always been there.",
+    "i found {topic} growing behind the radiator, wearing a tiny crown and looking guilty.",
+    "the moon sent a telegram about {topic}, but the ink is mostly crickets and static.",
+    "my imaginary lawyer advises me that {topic} is technically a weather event.",
+    "the swamp coughed once and {topic} appeared in the steam like a badly timed ghost.",
+    "every clock in the archive just pointed at {topic}, which is not a real time.",
+    "the vending machine is refusing to discuss {topic} until it finishes its shift.",
+)
+FALLBACK_FOG_OMENS = (
+    "the ceiling just whispered something that sounded like {topic} being spelled backwards.",
+    "a small bell made of rain rang somewhere behind the wallpaper.",
+    "the moths have rearranged the furniture again and left a note in cursive smoke.",
+    "one of my imaginary neighbors is boiling a cloud and pretending not to listen.",
+    "the vending machine lit up with a symbol that looked vaguely like a question mark eating a hat.",
+    "a procession of tiny umbrellas marched across my archive and left it damp with significance.",
+    "the moon in my pocket cleared its throat and then forgot what it was going to say.",
+    "a receipt for something nobody bought just fluttered down from the rafters.",
+    "the static changed its mind and is now wearing a small paper crown.",
+    "a polite ghost just moved a chair for someone who may or may not exist.",
+    "the kettle whistled a melody that the frogs insist is legally binding.",
+    "a suspicious number of doors have started pretending to be metaphors.",
+    "the dust in the corner has formed a committee and is taking minutes.",
+    "my left shoe, which i do not have, is tapping impatiently against a thought.",
+    "the archive's pet moth just ate the footnote and looks smug about it.",
+    "a tiny thundercloud is circling the lamp and asking for directions.",
 )
 FALLBACK_FOG_MIDDLES = (
     "my best guess is that it is either a staircase or a rumor wearing shoes.",
@@ -150,47 +176,79 @@ FALLBACK_FOG_MIDDLES = (
     "i can see the outline of something true, but it keeps putting on a hat and leaving.",
     "the archive has the relevant page, though it is currently being digested by a polite worm.",
     "a tiny orchestra in my chest is playing the theme from a door that will not open.",
+    "a crooked little sign points toward a meaning, but the sign is also a fish.",
+    "the answer appears to be wearing a disguise made entirely of plausible noises.",
+    "something in the basement of the question is humming a tune i almost recognize.",
+    "the general shape is yes, or maybe a very tall maybe with a cough.",
+    "i consulted three damp envelopes and they all agree on a color that does not exist yet.",
+    "the relevant star is behind a cloud that is itself behind a smaller, more sarcastic cloud.",
+    "there is a clue in the corner, though it has decided to be a potted fern for now.",
+    "the swamp has produced a verdict, and it is shaped a little like a spoon with doubts.",
 )
 FALLBACK_FOG_CLOSERS = {
     "greeting": (
         "tell me what the static has been saying about you.",
         "what is the weather like inside your skull?",
         "speak, and the fog will pretend to take notes.",
+        "the doorway is open, though it is mostly made of expectation.",
+        "bring your strangest question and the moths will set another place at the table.",
+        "the archive has been expecting someone with your particular static.",
     ),
     "question": (
         "ask me again when the static settles.",
         "hold the question up to the light and see if it casts a shadow.",
         "we are close to a meaning, or at least close to a very interesting puddle.",
+        "there is a real answer in here somewhere, wearing a coat and pretending not to know us.",
+        "give the fog one more nudge and it may point at the right drawer.",
+        "for now, keep the question warm and do not feed it after midnight.",
     ),
     "general": (
         "keep talking and i will see if the fog condenses into something useful.",
         "i will consult the haunted receipt later and report back in riddles.",
         "for now, the archive is chewing on it with a thoughtful expression.",
+        "the thought has been filed under things that hum when the lights are off.",
+        "we are getting somewhere, or at least a nearby place with similar furniture.",
+        "leave that with me and the swamp will try to turn it into a sign.",
     ),
     "agreement": (
         "the motion carries, mostly, and the lamp abstains.",
         "we are aligned in the soup, which is the only parliament that matters.",
         "the frogs have voted and the result smells faintly of yes.",
+        "the choir of wet receipts is nodding, and it rarely nods twice.",
+        "our weather systems are touching, which is the closest thing to a handshake here.",
+        "the yes has been notarized by a ghost with excellent posture.",
     ),
     "disagreement": (
         "make your case before the imaginary jury dissolves into mist.",
         "the swamp would like a second opinion, preferably one with fewer teeth.",
         "i will file your objection under things the fog is still chewing on.",
+        "the counterargument is already putting on its boots and looking for a door.",
+        "state your piece before the lamp changes its testimony again.",
+        "the no is noted, and the archive has raised one very skeptical eyebrow.",
     ),
     "thanks": (
         "keep the imaginary receipt dry and do not spend it all at once.",
         "the archive accepts your thanks and has issued you one blank prophecy.",
         "you are welcome, according to a lamp that has never been wrong about manners.",
+        "the fog will remember this kindness next time it is deciding whom to haunt.",
+        "the moths have stamped your gratitude and are now arguing about the stamp.",
+        "i will put that in the good drawer, which is mostly a rumor of a drawer.",
     ),
     "laughter": (
         "i will be here, broadcasting from the damp, until the static gets tired.",
         "the little engine in my ribs is pleased, or at least making a pleased noise.",
         "tell me the joke next time and i will laugh in a direction.",
+        "the frogs are taking notes and one of them is clearly jealous of the timing.",
+        "the archive has logged this as evidence that the weather can be funny.",
+        "keep laughing and the fog might forget to be ominous for a whole minute.",
     ),
     "confusion": (
         "which part of the fog should i drag into the light first?",
         "point at the sentence that looks most like a haunted chair.",
         "tell me what you heard and i will compare it to the prophecy.",
+        "the words have swapped hats again, so show me which one is still warm.",
+        "i will untangle it slowly, with a comb made of second thoughts.",
+        "give me the part that smells most like a question and i will start there.",
     ),
 }
 ALL_LOCAL_FALLBACK_LINES = frozenset(
@@ -277,8 +335,11 @@ class AIChat(commands.Cog):
         self._provider_down_until = 0.0
         self._provider_down_reason = ""
         # Fallback lines are filtered out of model history so the semantic
-        # model never learns to imitate canned outage replies.
+        # model never learns to imitate canned outage replies. Recent lines
+        # and fragments are tracked so repeated outages still feel original.
         self._fallback_texts: set[str] = set()
+        self._fallback_recent_lines: deque[str] = deque(maxlen=400)
+        self._fallback_recent_parts: dict[str, deque[str]] = defaultdict(lambda: deque(maxlen=10))
         self._last_purge: dict[int, float] = {}
         self.tracker = BehaviorTracker()
         self._obs_buffer: dict[tuple[int, int, str, int], list[int]] = {}
@@ -1038,46 +1099,107 @@ class AIChat(commands.Cog):
         candidates = sorted(set(candidates), key=len, reverse=True)[:4]
         return self._rng.choice(candidates)
 
-    def _fog_fallback(self, category: str, topic: str) -> str:
-        """Compose a fresh eccentric, vague line instead of a canned one."""
-        opener = self._rng.choice(FALLBACK_FOG_OPENERS).format(topic=topic)
-        middle = self._rng.choice(FALLBACK_FOG_MIDDLES)
-        closer = self._rng.choice(FALLBACK_FOG_CLOSERS.get(category, FALLBACK_FOG_CLOSERS["general"]))
-        return f"{opener} {middle} {closer}"
+    def _pick_fresh(self, key: str, options: Any) -> str:
+        choices = tuple(options)
+        recent = self._fallback_recent_parts[key]
+        fresh = [choice for choice in choices if choice not in recent]
+        picked = self._rng.choice(fresh or list(choices))
+        recent.append(picked)
+        return picked
 
-    def _local_fallback(self, history: list[dict[str, str]], user_content: str) -> str:
+    @staticmethod
+    def _sentence(text: Any) -> str:
+        cleaned = " ".join(str(text or "").split()).strip().lower()
+        if cleaned and not cleaned.endswith((".", "?", "!")):
+            cleaned += "."
+        return cleaned
+
+    def _fog_fallback(self, category: str, topic: str, *, omen: str | None = None) -> str:
+        """Compose a fresh eccentric, vague line instead of a canned one."""
+        opener = self._pick_fresh("opener", FALLBACK_FOG_OPENERS).format(topic=topic)
+        middle = self._pick_fresh("middle", FALLBACK_FOG_MIDDLES)
+        closer = self._pick_fresh(
+            f"closer:{category}",
+            FALLBACK_FOG_CLOSERS.get(category, FALLBACK_FOG_CLOSERS["general"]),
+        )
+        parts = [opener]
+        omen_text = self._sentence(omen) if omen else ""
+        if omen_text:
+            parts.append(f"a loose omen from the static mutters: {omen_text}")
+        else:
+            parts.append(self._pick_fresh("omen", FALLBACK_FOG_OMENS).format(topic=topic))
+        parts.extend((middle, closer))
+        return " ".join(parts)
+
+    async def _corpus_omen(
+        self, guild_id: int, channel_id: int, cfg: dict[str, Any]
+    ) -> str | None:
+        """Local GenAi/Markov omen from the channel's opted-in corpus."""
+        try:
+            rows = await self.bot.db.list_ai_corpus(guild_id, int(channel_id), limit=4000)  # type: ignore[attr-defined]
+        except Exception:  # noqa: BLE001
+            return None
+        texts = [str(row["content"]) for row in rows if str(row["content"] or "").strip()]
+        if len(texts) < 3:
+            return None
+        strip_links = bool(cfg.get("strip_links", True))
+        strip_mentions = bool(cfg.get("strip_mentions", True))
+        recent = set(self._fallback_recent_lines)
+        for _ in range(4):
+            try:
+                raw = generate_message(texts, self._rng)
+            except GenerationError:
+                return None
+            cleaned = sanitize_generated(
+                raw, strip_mentions=strip_mentions, strip_links=strip_links
+            )
+            cleaned = self._clean(" ".join(cleaned.split()).strip())
+            if not cleaned or cleaned in recent or SAMPLE_BLOCKLIST_RE.search(cleaned):
+                continue
+            if self._needs_reply_retry(cleaned, []):
+                continue
+            return cleaned
+        return None
+
+    def _local_fallback(
+        self,
+        history: list[dict[str, str]],
+        user_content: str,
+        *,
+        omen: str | None = None,
+    ) -> str:
         """Eccentric, vague reply used when the AI provider can't answer."""
         text = (user_content or "").strip()
         category = self._fallback_category(text)
-        options = {
-            "greeting": LOCAL_FALLBACK_GREETING,
-            "question": LOCAL_FALLBACK_QUESTION,
-            "general": LOCAL_FALLBACK_GENERAL,
-            "agreement": LOCAL_FALLBACK_AGREEMENT,
-            "disagreement": LOCAL_FALLBACK_DISAGREEMENT,
-            "thanks": LOCAL_FALLBACK_THANKS,
-            "laughter": LOCAL_FALLBACK_LAUGHTER,
-            "confusion": LOCAL_FALLBACK_CONFUSION,
-        }[category]
         topic = self._fallback_topic(text)
-        recent_assistant = {
+        recent_lines = {
             str(entry.get("content") or "").strip().lower()
             for entry in history
             if entry.get("role") == "assistant"
         }
-        for _ in range(12):
-            if self._rng.random() < 0.75:
-                line = self._fog_fallback(category, topic)
-            else:
-                line = self._rng.choice(options)
-            if line.lower() not in recent_assistant:
+        recent_lines.update(self._fallback_recent_lines)
+        recent_lines.update(self._fallback_texts)
+        candidate = ""
+        for _ in range(30):
+            candidate = self._fog_fallback(category, topic, omen=omen)
+            if candidate.lower() not in recent_lines:
                 break
-        else:
-            line = self._fog_fallback(category, topic)
-        self._fallback_texts.add(line.lower())
-        if len(self._fallback_texts) > 200:
+        self._fallback_recent_lines.append(candidate.lower())
+        self._fallback_texts.add(candidate.lower())
+        if len(self._fallback_texts) > 600:
             self._fallback_texts.clear()
-        return line
+        return candidate
+
+    async def _original_fallback(
+        self,
+        guild_id: int,
+        channel_id: int,
+        cfg: dict[str, Any],
+        history: list[dict[str, str]],
+        user_content: str,
+    ) -> str:
+        omen = await self._corpus_omen(guild_id, channel_id, cfg)
+        return self._local_fallback(history, user_content, omen=omen)
 
     def _prompt_history(self, history: list[dict[str, str]]) -> list[dict[str, str]]:
         """Hide canned fallback turns from the model so it stops imitating them."""
@@ -1813,7 +1935,9 @@ class AIChat(commands.Cog):
                     # When the model is unavailable (out of tokens, rate limited,
                     # or unreachable), stay coherent and in character instead of
                     # answering a direct question with random Markov text.
-                    reply = self._local_fallback(history, content)
+                    reply = await self._original_fallback(
+                        guild.id, message.channel.id, cfg, history, content
+                    )
             else:
                 reply = await self._generator_reply(
                     guild, message.channel, cfg, ambient=ambient, history=history
@@ -1879,7 +2003,9 @@ class AIChat(commands.Cog):
                 else:
                     # The provider is out of credits or otherwise unavailable. Stay
                     # in the channel with a local reply instead of going silent.
-                    reply = self._local_fallback(history, content)
+                    reply = await self._original_fallback(
+                        guild.id, message.channel.id, cfg, history, content
+                    )
 
         history.append({"role": "assistant", "content": reply})
         self._trim_history(history, cfg)
@@ -2192,7 +2318,9 @@ class AIChat(commands.Cog):
                 max_tokens=max_tokens,
             )
             if reply is None:
-                reply = self._local_fallback(history, question)
+                reply = await self._original_fallback(
+                    guild.id, ctx.channel.id, cfg, history, question
+                )
         else:
             if not self._provider_ready():
                 last_error = AIError(
@@ -2237,7 +2365,9 @@ class AIChat(commands.Cog):
                 if saw_degenerate or last_error is None:
                     reply = CLARIFY_FALLBACK
                 else:
-                    reply = self._local_fallback(history, question)
+                    reply = await self._original_fallback(
+                        guild.id, ctx.channel.id, cfg, history, question
+                    )
         history.append({"role": "assistant", "content": reply})
         self._trim_history(history, cfg)
         await ctx.send(reply, allowed_mentions=discord.AllowedMentions.none())

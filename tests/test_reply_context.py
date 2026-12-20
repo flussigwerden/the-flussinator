@@ -265,6 +265,43 @@ def test_local_fallback_is_procedural_eccentric_and_context_aware() -> None:
     assert any("update" in entry["content"] or "robotic" in entry["content"] for entry in history)
 
 
+def test_fog_fallback_uses_markov_omen_and_never_reuses_canned_lines() -> None:
+    cog, _ = _make_cog()
+    line = cog._fog_fallback("general", "update", omen="the static remembers a blue hallway.")
+    assert "update" in line
+    assert "a loose omen from the static mutters: the static remembers a blue hallway." in line
+    assert line == line.lower()
+    assert line.endswith((".", "?", "!"))
+
+    history: list[dict[str, str]] = []
+    produced: list[str] = []
+    for _ in range(40):
+        picked = cog._local_fallback(history, "what do you think about the update?")
+        produced.append(picked)
+        history.append({"role": "assistant", "content": picked})
+    assert len(set(produced)) == 40
+    assert not (set(produced) & set(LOCAL_FALLBACK_QUESTION + LOCAL_FALLBACK_GENERAL))
+
+
+def test_original_fallback_wraps_local_markov_omen(monkeypatch) -> None:
+    cog, _ = _make_cog()
+    cog.bot.db.corpus_rows = [
+        {"content": "hello world", "author_name": "Mika"},
+        {"content": "the swamp remembers a blue hallway", "author_name": "Mika"},
+        {"content": "haunted appliance appreciation hour", "author_name": "Mika"},
+    ]
+    monkeypatch.setattr(
+        "bot.cogs.ai_chat.generate_message",
+        lambda texts, rng: "the swamp remembers a blue hallway",
+    )
+    cfg = cog.bot.store.get_module("ai_chat")
+    line = asyncio.run(
+        cog._original_fallback(GUILD_ID, CHANNEL_ID, cfg, [], "what about the update?")
+    )
+    assert "update" in line
+    assert "a loose omen from the static mutters: the swamp remembers a blue hallway." in line
+
+
 def test_fallback_turns_are_hidden_from_the_model_history() -> None:
     cog, _ = _make_cog()
     fallback = cog._local_fallback([], "no")
