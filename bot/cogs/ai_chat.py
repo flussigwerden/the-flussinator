@@ -287,6 +287,14 @@ QUESTION_START_RE = re.compile(
     r"^(?:what|why|how|who|when|where|which|whose|do|does|did|can|could|is|are|was|were|will|would|should|have|has|had|may|might)\b",
     re.IGNORECASE,
 )
+ELABORATION_RE = re.compile(
+    r"\b(?:explain|why|how|compare|comparison|contrast|difference|thoughts on|"
+    r"what do you think|what'?s your take|what'?s your opinion|what'?s the deal|"
+    r"tell me about|convince|argue|analy[sz]e|break down|elaborate|in detail|"
+    r"pros and cons|should i|what would you do|walk me through|describe|"
+    r"give me your take|opinion on|what is|what are|when did|where did|who is)\b",
+    re.IGNORECASE,
+)
 SAMPLE_BLOCKLIST_RE = re.compile(
     r"\b(?:fag(?:got)?s?|nigg(?:er|a)s?|retard(?:ed)?|tard\w*|kys|kill yourself|"
     r"rape[ds]?|raping|molest\w*|tranny|trannies|spic|chink|kike|coons?)\b",
@@ -1063,6 +1071,29 @@ class AIChat(commands.Cog):
         )
         self._provider_down_reason = str(error)
 
+    @staticmethod
+    def _wants_elaboration(text: str) -> bool:
+        """Whether a message deserves a developed answer instead of a quip."""
+        cleaned = " ".join((text or "").split())
+        if not cleaned:
+            return False
+        if ELABORATION_RE.search(cleaned):
+            return True
+        if len(cleaned) >= 140:
+            return True
+        if cleaned.count("?") >= 2:
+            return True
+        if len(cleaned) >= 80 and QUESTION_START_RE.match(cleaned):
+            return True
+        return False
+
+    def _length_budget(self, wanted: int, cfg: dict[str, Any], text: str) -> int:
+        cap = max(220, min(500, int(cfg.get("max_tokens") or 220)))
+        wanted = max(60, int(wanted or 220))
+        if self._wants_elaboration(text):
+            return min(cap, max(wanted, 420))
+        return min(cap, max(220, min(wanted, 260)))
+
     def _fallback_category(self, text: str) -> str:
         lowered = (text or "").strip().lower()
         if GREETING_RE.match(lowered) and len(lowered) <= 40:
@@ -1114,14 +1145,23 @@ class AIChat(commands.Cog):
             cleaned += "."
         return cleaned
 
-    def _fog_fallback(self, category: str, topic: str, *, omen: str | None = None) -> str:
-        """Compose a fresh eccentric, vague line instead of a canned one."""
+    def _fog_fallback(
+        self,
+        category: str,
+        topic: str,
+        *,
+        omen: str | None = None,
+        short: bool = False,
+    ) -> str:
+        """Compose a fresh eccentric, vague line of the requested size."""
         opener = self._pick_fresh("opener", FALLBACK_FOG_OPENERS).format(topic=topic)
-        middle = self._pick_fresh("middle", FALLBACK_FOG_MIDDLES)
         closer = self._pick_fresh(
             f"closer:{category}",
             FALLBACK_FOG_CLOSERS.get(category, FALLBACK_FOG_CLOSERS["general"]),
         )
+        if short:
+            return f"{opener} {closer}"
+        middle = self._pick_fresh("middle", FALLBACK_FOG_MIDDLES)
         parts = [opener]
         omen_text = self._sentence(omen) if omen else ""
         if omen_text:
@@ -1167,9 +1207,12 @@ class AIChat(commands.Cog):
         user_content: str,
         *,
         omen: str | None = None,
+        short: bool | None = None,
     ) -> str:
         """Eccentric, vague reply used when the AI provider can't answer."""
         text = (user_content or "").strip()
+        if short is None:
+            short = not self._wants_elaboration(text)
         category = self._fallback_category(text)
         topic = self._fallback_topic(text)
         recent_lines = {
@@ -1181,7 +1224,7 @@ class AIChat(commands.Cog):
         recent_lines.update(self._fallback_texts)
         candidate = ""
         for _ in range(30):
-            candidate = self._fog_fallback(category, topic, omen=omen)
+            candidate = self._fog_fallback(category, topic, omen=omen, short=short)
             if candidate.lower() not in recent_lines:
                 break
         self._fallback_recent_lines.append(candidate.lower())
@@ -1198,8 +1241,11 @@ class AIChat(commands.Cog):
         history: list[dict[str, str]],
         user_content: str,
     ) -> str:
-        omen = await self._corpus_omen(guild_id, channel_id, cfg)
-        return self._local_fallback(history, user_content, omen=omen)
+        elaborate = self._wants_elaboration(user_content)
+        omen = await self._corpus_omen(guild_id, channel_id, cfg) if elaborate else None
+        return self._local_fallback(
+            history, user_content, omen=omen, short=not elaborate
+        )
 
     def _prompt_history(self, history: list[dict[str, str]]) -> list[dict[str, str]]:
         """Hide canned fallback turns from the model so it stops imitating them."""
@@ -1513,8 +1559,21 @@ class AIChat(commands.Cog):
             lines.append(cleaned)
         return lines
 
-    def _semantic_flavor_prompt(self, samples: list[str]) -> str:
+    def _semantic_flavor_prompt(self, samples: list[str], user_content: str = "") -> str:
         mood = self._rng.choice(GENAI_FLAVOR_MOODS)
+        if self._wants_elaboration(user_content):
+            length_note = (
+                "Length: this message needs a developed answer. Write three to five sentences " 
+                "that build a real strange thought, give at least two connected ideas about what "
+                "they said, and then land on a vague but satisfying point. Elaborate enough to be "
+                "useful while staying foggy."
+            )
+        else:
+            length_note = (
+                "Length: keep this one short. Write one or two compact sentences with a single "
+                "strange image and a vague nod to what they said. No preamble, no essay, no "
+                "extra tangents."
+            )
         parts = [
             "",
             "",
@@ -1530,6 +1589,7 @@ class AIChat(commands.Cog):
                 "they can vaguely tell you answered them. Comprehension should survive the fog; "
                 "clean direct answers should not."
             ),
+            length_note,
         ]
         if samples:
             parts.append(
@@ -1546,9 +1606,9 @@ class AIChat(commands.Cog):
             [
                 "- If they asked a question, answer it obliquely, from a strange angle, like the answer arrived in a fever dream through three damp walls.",
                 "- If they made a statement, joke or complaint, respond to their actual point through the weirdness.",
-                "- Do not explain, summarize, or offer a tidy answer; make the member squint slightly to see that you answered.",
+                "- Do not explain your reasoning, summarize, or offer a tidy answer; make the member squint slightly to see that you answered.",
                 "- Don't give a generic reaction or a clean, tidy answer when a crooked, half-lit one will do.",
-                "- Stay lowercase. Write one to four sentences with a recognizable ghost of an answer. Output only the reply.",
+                "- Follow the length guidance above, stay lowercase, and output only the reply.",
             ]
         )
         return "\n".join(parts)
@@ -1575,16 +1635,18 @@ class AIChat(commands.Cog):
         samples = await self._genai_flavor_lines(guild.id, int(channel.id), cfg)
         if samples:
             samples = self._rng.sample(samples, min(len(samples), GENAI_FLAVOR_SAMPLE_LIMIT))
+        latest_user = str(messages[-1].get("content") or "") if len(messages) > 1 else ""
         base_system = str(messages[0].get("content") or "") if messages else ""
+        flavor_prompt = self._semantic_flavor_prompt(samples, latest_user)
         request_messages = [
-            {"role": "system", "content": base_system + self._semantic_flavor_prompt(samples)},
+            {"role": "system", "content": base_system + flavor_prompt},
             *messages[1:],
         ]
         model = str(cfg.get("model") or "gpt-4o-mini")
         temperature = float(cfg.get("temperature") or 0.85)
         # Reasoning-heavy providers can spend a small budget without emitting
         # content, which used to surface as empty 200s and canned fallbacks.
-        budget = max(320, min(500, int(max_tokens or 220)))
+        budget = max(200, min(500, int(max_tokens or 220)))
         for attempt in range(2):
             try:
                 raw = await self.client.complete(
@@ -1611,9 +1673,9 @@ class AIChat(commands.Cog):
                             "role": "system",
                             "content": (
                                 base_system
-                                + self._semantic_flavor_prompt(samples)
-                                + "\n\nThe previous attempt returned nothing. Answer now in one "
-                                "or two strange, complete lowercase sentences with no preamble."
+                                + flavor_prompt
+                                + "\n\nThe previous attempt returned nothing. Follow the length "
+                                "guidance above, write complete lowercase sentences with no preamble."
                             ),
                         },
                         *messages[1:],
@@ -1631,8 +1693,8 @@ class AIChat(commands.Cog):
                         "role": "user",
                         "content": (
                             "(that draft was empty, too short, repetitive or a stray token. Answer "
-                            "what the member actually said in one to four complete lowercase "
-                            "sentences, keep the genai flavor, and never reply with one word.)"
+                            "what the member actually said in complete lowercase sentences, follow "
+                            "the length guidance, keep the genai flavor, and never reply with one word.)"
                         ),
                     },
                 ]
@@ -1903,7 +1965,11 @@ class AIChat(commands.Cog):
         ]
         model = str(cfg.get("model") or "gpt-4o-mini")
         temperature = float(cfg.get("temperature") or 0.85)
-        max_tokens = reply_token_budget(style["target_chars"], int(cfg.get("max_tokens") or 220))
+        max_tokens = self._length_budget(
+            reply_token_budget(style["target_chars"], int(cfg.get("max_tokens") or 220)),
+            cfg,
+            content,
+        )
 
         async def call_model(conversation: list[dict[str, str]]) -> str:
             if cfg.get("typing_indicator", True):
@@ -2303,7 +2369,11 @@ class AIChat(commands.Cog):
         ]
         model = str(cfg.get("model") or "gpt-4o-mini")
         temperature = float(cfg.get("temperature") or 0.85)
-        max_tokens = reply_token_budget(style["target_chars"], int(cfg.get("max_tokens") or 220))
+        max_tokens = self._length_budget(
+            reply_token_budget(style["target_chars"], int(cfg.get("max_tokens") or 220)),
+            cfg,
+            question,
+        )
         reply: str | None = None
         request_messages = messages
         last_error: AIError | None = None

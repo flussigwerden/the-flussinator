@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from types import SimpleNamespace
 
 import discord
@@ -296,10 +297,40 @@ def test_original_fallback_wraps_local_markov_omen(monkeypatch) -> None:
     )
     cfg = cog.bot.store.get_module("ai_chat")
     line = asyncio.run(
-        cog._original_fallback(GUILD_ID, CHANNEL_ID, cfg, [], "what about the update?")
+        cog._original_fallback(
+            GUILD_ID, CHANNEL_ID, cfg, [], "what do you think about the update?"
+        )
     )
     assert "update" in line
     assert "a loose omen from the static mutters: the swamp remembers a blue hallway." in line
+
+
+def test_reply_size_varies_between_short_quips_and_elaboration() -> None:
+    cog, _ = _make_cog()
+    assert cog._wants_elaboration("no") is False
+    assert cog._wants_elaboration("lol") is False
+    assert cog._wants_elaboration("what?") is False
+    assert cog._wants_elaboration("what do you think about the update?") is True
+    assert cog._wants_elaboration("explain why the new patch feels wrong") is True
+    assert cog._wants_elaboration("x" * 150) is True
+
+    cfg = cog.bot.store.get_module("ai_chat")
+    cfg["max_tokens"] = 500
+    assert cog._length_budget(60, cfg, "no") <= 260
+    assert cog._length_budget(60, cfg, "explain why the new patch feels wrong") >= 420
+
+    short_prompt = cog._semantic_flavor_prompt([], "no")
+    long_prompt = cog._semantic_flavor_prompt([], "explain why the new patch feels wrong")
+    assert "keep this one short" in short_prompt
+    assert "needs a developed answer" in long_prompt
+
+    short_line = cog._local_fallback([], "no")
+    long_line = cog._local_fallback([], "explain why the new patch feels wrong")
+    assert short_line == short_line.lower()
+    assert long_line == long_line.lower()
+    assert len(short_line.split()) < len(long_line.split())
+    assert len(re.findall(r"[.!?]+", short_line)) <= 2
+    assert len(re.findall(r"[.!?]+", long_line)) >= 3
 
 
 def test_fallback_turns_are_hidden_from_the_model_history() -> None:

@@ -195,7 +195,10 @@ generated line from the learned corpus instead.
   dream-logical swamp oracle. Replies arrive like a prophecy that only
   accidentally fits: they never name the topic plainly, always swerve into an
   invented ritual or unrelated image, and still leave a faint glowing thread
-  back to what the member actually said. Spelling, grammar, punctuation,
+  back to what the member actually said. Reply size varies with the message:
+  greetings, one-liners, yes-or-no answers and jokes get one or two short
+  sentences; real questions, explanations and anything that needs unpacking
+  get three to five developed sentences. Spelling, grammar, punctuation,
   complete clauses, lowercase and the serious-tone drop-the-fog rule still hold.
 - **Runs without credits:** if the AI provider is out of credits, rate-limited,
   rejecting the key or unreachable, THE FLUSSINATOR keeps answering direct
@@ -203,8 +206,9 @@ generated line from the learned corpus instead.
   replies. Each line is assembled from a shuffled opener, a local GenAi/Markov
   omen mined from the channel's opted-in corpus (when available), an invented
   middle image and a category-specific closer built around a sanitized word
-  from the member's message. Recently used lines and fragments are remembered
-  so outages don't repeat canned one-liners. Fallback turns are also hidden
+  from the member's message. Short comments get only the opener and closer;
+  real questions also get the Markov omen and middle image. Recently used
+  lines and fragments are remembered so outages don't repeat canned one-liners. Fallback turns are also hidden
   from model history so the AI never learns to imitate outages. The provider
   gets a larger token budget and one empty-reply retry before falling back, so
   transient empty 200s recover on their own. It cools down before retrying
