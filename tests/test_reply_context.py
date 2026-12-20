@@ -8,9 +8,14 @@ import discord
 
 from bot.cogs.ai_chat import (
     CLARIFY_FALLBACK,
+    LOCAL_FALLBACK_AGREEMENT,
+    LOCAL_FALLBACK_CONFUSION,
+    LOCAL_FALLBACK_DISAGREEMENT,
     LOCAL_FALLBACK_GENERAL,
     LOCAL_FALLBACK_GREETING,
+    LOCAL_FALLBACK_LAUGHTER,
     LOCAL_FALLBACK_QUESTION,
+    LOCAL_FALLBACK_THANKS,
     AIChat,
 )
 from core.ai import AIError
@@ -40,6 +45,7 @@ class _Store:
 class _DB:
     def __init__(self):
         self.corpus_rows: list[dict] = []
+        self.memories: list[tuple] = []
 
     async def is_ai_channel_locked(self, guild_id: int, channel_id: int) -> bool:
         return False
@@ -52,6 +58,13 @@ class _DB:
 
     async def list_ai_corpus(self, guild_id: int, channel_id: int | None = None, *, limit: int = 4000):
         return list(self.corpus_rows)
+
+    async def is_ai_opted_out(self, guild_id: int, user_id: int) -> bool:
+        return False
+
+    async def add_ai_memory(self, guild_id: int, user_id: int, kind: str, content: str) -> int:
+        self.memories.append((guild_id, user_id, kind, content))
+        return len(self.memories)
 
 
 class _Channel:
@@ -204,9 +217,38 @@ class _FailingGenerator(_FakeGenerator):
 
 def test_generator_service_is_the_default_brain() -> None:
     assert DEFAULT_GENERATOR_URL == "http://127.0.0.1:3000"
-    for line in (*LOCAL_FALLBACK_GREETING, *LOCAL_FALLBACK_QUESTION, *LOCAL_FALLBACK_GENERAL):
+    for line in (
+        *LOCAL_FALLBACK_GREETING,
+        *LOCAL_FALLBACK_QUESTION,
+        *LOCAL_FALLBACK_GENERAL,
+        *LOCAL_FALLBACK_AGREEMENT,
+        *LOCAL_FALLBACK_DISAGREEMENT,
+        *LOCAL_FALLBACK_THANKS,
+        *LOCAL_FALLBACK_LAUGHTER,
+        *LOCAL_FALLBACK_CONFUSION,
+    ):
         assert line == line.lower()
         assert "backup" not in line
+        assert len(line.split()) >= 5
+        assert line.endswith((".", "?", "!"))
+
+
+def test_local_fallback_is_eccentric_and_context_aware() -> None:
+    cog, _ = _make_cog()
+    assert cog._local_fallback([], "no") in LOCAL_FALLBACK_DISAGREEMENT
+    assert cog._local_fallback([], "what do you think?") in LOCAL_FALLBACK_QUESTION
+    assert cog._local_fallback([], "lol") in LOCAL_FALLBACK_LAUGHTER
+    assert cog._local_fallback([], "thanks") in LOCAL_FALLBACK_THANKS
+    assert cog._local_fallback([], "hello there") in LOCAL_FALLBACK_GREETING
+    assert cog._local_fallback([], "yeah") in LOCAL_FALLBACK_AGREEMENT
+    assert cog._local_fallback([], "i moved it to an alt") in LOCAL_FALLBACK_GENERAL
+    picked = cog._local_fallback([], "no")
+    history = [{"role": "assistant", "content": picked}]
+    for _ in range(5):
+        picked = cog._local_fallback(history, "no")
+        assert picked in LOCAL_FALLBACK_DISAGREEMENT
+        history.append({"role": "assistant", "content": picked})
+    assert len({entry["content"] for entry in history}) >= 4
 
 
 def test_generator_url_defaults_on_and_can_be_disabled(monkeypatch) -> None:
@@ -446,6 +488,64 @@ def test_semantic_reply_retries_stray_token_before_sending(tmp_path, monkeypatch
     assert "never reply with one word" in semantic.calls[1]["messages"][-1]["content"]
     assert len(channel.sent) == 1
     assert channel.sent[0]["content"] == "honestly, the update is fine, just a weird patch."
+
+
+def test_semantic_reply_learns_voice_from_real_channel_chat(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
+    channel = _Channel()
+    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
+    message = _human_message(
+        channel, "<@999> what do you think about robots?", mentions=[mention]
+    )
+    cog, _ = _make_cog()
+    semantic = _Client("robots are just haunted appliances with a confidence problem.")
+    cog.client = semantic  # type: ignore[assignment]
+    cog.generator = _FakeGenerator(["the server is lagging again but honestly same"])  # type: ignore[assignment]
+    cog.bot.db.corpus_rows = [
+        {"content": "robots are just haunted appliances with confidence", "author_name": "Mika"},
+        {"content": "my haunted appliance keeps judging me", "author_name": "Mika"},
+        {"content": "a haunted appliance stole my last sandwich", "author_name": "Mika"},
+        {"content": "shut up faggot", "author_name": "Mika"},
+        {"content": "the toaster has been plotting against me all week", "author_name": "Mika"},
+    ]
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert len(semantic.calls) == 1
+    system = semantic.calls[0]["messages"][0]["content"]
+    assert "## Channel voice (learned from real members chatting)" in system
+    assert "robots are just haunted appliances with confidence" in system
+    assert "the toaster has been plotting against me all week" in system
+    assert "shut up faggot" not in system
+    assert "haunted appliance" in system
+    assert system.find("## Channel voice") < system.find("## Ground rules")
+    assert len(channel.sent) == 1
+    assert channel.sent[0]["content"] == "robots are just haunted appliances with a confidence problem."
+
+
+def test_memory_extraction_runs_when_generator_is_configured() -> None:
+    cog, client = _make_cog('[{"kind": "preference", "text": "Mika likes haunted toasters"}]')
+    cog.bot.store.cfg["memory_enabled"] = True
+    cog.generator = _FakeGenerator(["the toaster is watching us"])  # type: ignore[assignment]
+    guild = SimpleNamespace(id=GUILD_ID, name="Test Server")
+    member = SimpleNamespace(id=100, display_name="Mika")
+
+    async def run() -> None:
+        for _ in range(2):
+            await cog._extract_memories(
+                guild,
+                member,
+                cog.cfg,
+                "Mika: i collect haunted kitchen appliances and think they have feelings",
+                "i respect the haunted toaster agenda.",
+            )
+
+    asyncio.run(run())
+
+    assert len(client.calls) == 1
+    assert cog.bot.db.memories == [
+        (GUILD_ID, 100, "preference", "Mika likes haunted toasters")
+    ]
 
 
 def test_semantic_failure_uses_coherent_local_fallback_for_direct_replies(tmp_path, monkeypatch) -> None:

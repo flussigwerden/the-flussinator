@@ -50,6 +50,24 @@ def test_system_prompt_layers_memory_and_tone() -> None:
     assert "Never recommend battle royale games." in prompt
     assert "Drop the sarcasm" in prompt
     assert "Test Server" in DEFAULT_SYSTEM_PROMPT or "{server}" in DEFAULT_SYSTEM_PROMPT
+    assert "eccentric" in DEFAULT_SYSTEM_PROMPT.lower()
+    assert "weird" in DEFAULT_SYSTEM_PROMPT.lower()
+
+
+def test_system_prompt_includes_real_chat_voice_before_guardrails() -> None:
+    config = dict(DEFAULT_MODULES["ai_chat"])
+    prompt = build_system_prompt(
+        config,
+        guild_name="Test Server",
+        author_name="Mika",
+        voice_samples=["my haunted appliance keeps judging me"],
+        learned_phrases=["haunted appliance", "judging me"],
+    )
+    assert "## Channel voice (learned from real members chatting)" in prompt
+    assert "my haunted appliance keeps judging me" in prompt
+    assert "haunted appliance, judging me" in prompt
+    assert "never copy a line verbatim" in prompt
+    assert prompt.find("## Channel voice") < prompt.find("## Ground rules")
 
 
 def test_default_persona_uses_new_brand_and_ambient_style_hints() -> None:

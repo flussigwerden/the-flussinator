@@ -183,17 +183,28 @@ generated line from the learned corpus instead.
   produces nothing usable, the bot asks a short clarifying question instead of
   going silent. The model is also instructed to keep the conversation going and
   ask for clarification when a message is confusing.
+- **Learns the room's real voice:** direct replies pass the semantic model
+  sanitized examples of real opted-in messages from the same channel plus
+  recurring phrases from that chat, so it picks up the server's rhythm,
+  vocabulary, humor and attitude without copying lines verbatim. Toxic lines,
+  mentions and links are filtered out before anything reaches the prompt.
+  Durable memory extraction now also runs while the GenAi generator service is
+  enabled, so preferences, hobbies and running jokes are remembered between
+  conversations.
+- **Eccentric, not robotic:** the persona leans into odd comparisons, dry
+  absurdity, sudden specific tangents and committed bits while still answering
+  the actual point in lowercase, well-formed sentences.
 - **Runs without credits:** if the AI provider is out of credits, rate-limited,
   rejecting the key or unreachable, THE FLUSSINATOR keeps answering direct
-  mentions, replies and `/ask` in lowercase with a coherent, in-character local
-  fallback voice (greeting, question or statement aware) instead of spouting
-  random Markov text or going silent. It cools down before retrying the provider
-  so a dead account doesn't slow every reply. Ambient chat and learned
-  auto-generation still use the GenAi generator service (then local Markov) and
-  are unaffected by provider credits. If Discord itself fails to connect at
-  startup (for example while the network is still waking up), the runtime keeps
-  retrying automatically until it reconnects, and the scheduled task re-checks
-  the runner every five minutes.
+  mentions, replies and `/ask` in lowercase with a varied, eccentric local
+  fallback voice that reacts to greetings, questions, agreement, disagreement,
+  thanks and jokes instead of spouting random Markov text or canned one-liners.
+  It cools down before retrying the provider so a dead account doesn't slow
+  every reply. Ambient chat and learned auto-generation still use the GenAi
+  generator service (then local Markov) and are unaffected by provider credits.
+  If Discord itself fails to connect at startup (for example while the network
+  is still waking up), the runtime keeps retrying automatically until it
+  reconnects, and the scheduled task re-checks the runner every five minutes.
 - **Reply awareness:** replying directly to one of THE FLUSSINATOR's messages
   counts as direct conversation — no mention needed. The bot resolves the quoted
   message (falling back to its recent sent-message cache if Discord's cache is

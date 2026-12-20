@@ -688,7 +688,7 @@ export const MODULES = {
       {
         id: "persona",
         title: "Personality",
-        desc: "The permanent character brief and any extra notes from the owner. Edits save to the workspace and shape model-written replies, comprehension and GenAi flavor.",
+        desc: "The permanent eccentric character brief and any extra notes from the owner. Edits save to the workspace and shape model-written replies, comprehension and GenAi flavor. Direct replies also learn sanitized voice examples from opted-in real chat.",
         fields: [
           { key: "creator_name", label: "Creator name", desc: "Used in the system prompt as the person who built THE FLUSSINATOR.", type: "text", maxlength: 80, half: true, placeholder: "Alex" },
           { key: "model", label: "Model", desc: "Any chat-completions model your provider exposes.", type: "text", maxlength: 80, half: true, placeholder: "gpt-4o-mini" },

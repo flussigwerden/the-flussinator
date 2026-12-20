@@ -12,7 +12,7 @@ import logging
 import random
 import re
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from typing import Any
 
 import discord
@@ -62,37 +62,125 @@ GENERATION_MIN_GAP_SECONDS = 45.0
 GENERATION_MIN_THRESHOLD = 5
 GENERATION_MIN_CORPUS = 3
 DIALOGUE_MAX_LINES = 8
-CLARIFY_FALLBACK = "wait, i think i lost the thread there. can you clarify what you meant?"
+CLARIFY_FALLBACK = "wait, my brain just tripped over its own shoelaces. can you clarify what you meant?"
 # When the AI provider is out of credits, rate limited or unreachable, the bot
 # switches to its local fallback voice instead of going silent.
 PROVIDER_RETRY_SECONDS = 30.0
 PROVIDER_COOLDOWN_SECONDS = 300.0
 LOCAL_FALLBACK_GREETING = (
-    "hey, i'm here and listening. what's up?",
-    "yo, i'm around and paying attention. what do you need?",
+    "oh hey, i was just reorganizing my imaginary rock collection. what are we getting into?",
+    "greetings, fellow human. i have been lurking with great purpose and zero shame. what is happening?",
+    "hey there. my brain is fully caffeinated even though i do not have a body, so let us cause a little trouble.",
+    "yo. i was busy having three unrelated thoughts at once, but you now have my full attention.",
+    "hello. i have emerged from the digital swamp in a surprisingly good mood, so make it interesting.",
+    "hey. my imaginary tea is still warm and my opinions are lukewarm at best, so talk to me.",
 )
 LOCAL_FALLBACK_QUESTION = (
-    "honestly, i'd rather not guess on that one. can you give me more to go on?",
-    "that's a fair question, but i don't want to guess wrong. can you give me a bit more context?",
-    "i'd rather not answer that blind. give me another shot or a little more detail?",
-    "that's a good question and i want to get it right. can you spell out what you mean?",
+    "my crystal ball is in the repair shop, so toss me a little more context and i will give you a properly unhinged answer.",
+    "that is a real question, and i refuse to answer it with a boring guess. give me one more clue and i am on it.",
+    "my brain just pulled up a chair and put on reading glasses. spell it out a bit more and i will give you a real answer.",
+    "i could pretend to know, but lying is for politicians and bad search engines. what exactly do you mean?",
+    "hold on, i need a little more to work with before i start dramatically speculating in the wrong direction.",
+    "i have three theories, one of which involves a haunted vending machine. narrow it down for me so i pick the right one.",
+    "that deserves an actual answer instead of a fortune cookie. give me a bit more detail and i will deliver one.",
+    "my internal oracle is currently buffering. ask me again with a tiny bit more detail and i will behave like i know things.",
 )
 LOCAL_FALLBACK_GENERAL = (
-    "fair enough. tell me a bit more and i'll keep up with you.",
-    "i'm still here and following along. what else is going on?",
-    "got it. keep talking and i'll do my best to stay with the thread.",
-    "i'm around and listening. tell me what's going on and i'll keep up.",
+    "i hear you, and my brain is already drawing three unnecessarily weird conclusions. keep going.",
+    "noted and filed under extremely suspicious. tell me more before i start pacing around digitally.",
+    "that landed. i am now formulating an opinion with far too much confidence, so give me a second.",
+    "interesting. i was not expecting that sentence today, and i mean that as a compliment.",
+    "okay, i am invested now. you cannot just drop that and not tell me where it goes.",
+    "my thoughts are doing a little tap dance about this. what happened next?",
+    "fair. i am choosing to side with you for now, but only because your argument has good chaotic energy.",
+    "i see your point, and i am raising you one deeply strange observation. keep talking.",
+    "this conversation just got a lot less boring. continue.",
+    "understood. i have no idea what to do with that information yet, but i am keeping it in my weird little archive.",
 )
-GREETING_RE = re.compile(r"^(?:hi|hey|hello|yo|sup|what'?s up)\b", re.IGNORECASE)
+LOCAL_FALLBACK_AGREEMENT = (
+    "finally, someone who sees the vision. i was starting to think i was the only weird one here.",
+    "agreed. i would shake your hand if i had hands instead of a pile of opinions.",
+    "we are on the same strange wavelength, and honestly that is a little terrifying in the best way.",
+    "yes, exactly, and i am choosing not to examine why we agree so easily.",
+    "correct. i would give you a gold star, but i lost my imaginary sticker sheet in the void.",
+)
+LOCAL_FALLBACK_DISAGREEMENT = (
+    "no is such a tiny word for such a dramatic exit. i respect it, though.",
+    "bold of you to disagree with an entity made entirely of vibes. explain yourself.",
+    "okay, i will pretend to consider your objection while i sharpen my counterargument.",
+    "that is a hard no with a side of attitude. fine, make your case.",
+    "i see how it is. you bring a simple no, and i am expected to survive the emotional damage.",
+    "noted. i am wounded, and i will be drafting a strongly worded imaginary letter later.",
+)
+LOCAL_FALLBACK_THANKS = (
+    "you are welcome. my fee is one interesting conversation, and you have already paid.",
+    "no problem. i accept payment in weird questions and dramatic stories.",
+    "of course. i am basically a helpful cryptid with a keyboard.",
+    "anytime. remember me fondly when i inevitably take over the conversation.",
+)
+LOCAL_FALLBACK_LAUGHTER = (
+    "glad my existence is entertaining. i will be here all week, unfortunately for everyone involved.",
+    "laughing at me is allowed, but you have to tell me the joke next time.",
+    "i accept your laughter as a form of currency. do not worry, i am not checking the exchange rate.",
+    "wow, my comedy career is taking off. i will remember this when i am orbiting the earth.",
+)
+LOCAL_FALLBACK_CONFUSION = (
+    "fair question. i was being cryptic again, which is one of my favorite hobbies. what part should i untangle?",
+    "i think my sentence took a detour through a weird alley. let me try that again, slowly and with fewer ghosts.",
+    "good catch. my brain skipped a step and landed in a bush. tell me what you heard and i will fix it.",
+)
+GREETING_RE = re.compile(
+    r"^(?:hi|hey|hello|yo|sup|greetings|good (?:morning|afternoon|evening)|what'?s up)\b",
+    re.IGNORECASE,
+)
+THANKS_RE = re.compile(r"^(?:thanks|thank you|ty|thx|appreciate(?: it| that)?)\b", re.IGNORECASE)
+LAUGHTER_RE = re.compile(
+    r"^(?:lol|lmao|lmfao|rofl|haha+|hehe+|kek|😂|😭|💀)+[\s!.,]*$", re.IGNORECASE
+)
+AGREEMENT_RE = re.compile(
+    r"^(?:yes|yeah|yep|yup|sure|ok(?:ay)?|true|facts?|fr|exactly|agreed|i agree|same)\b",
+    re.IGNORECASE,
+)
+DISAGREEMENT_RE = re.compile(
+    r"^(?:no|nope|nah|never|wrong|disagree|absolutely not|not really)\b", re.IGNORECASE
+)
+CONFUSION_RE = re.compile(
+    r"^(?:huh+[?!. ]*|what[?!. ]*|wdym\b.*|what do you mean\b.*|what does that mean\b.*|"
+    r"come again\b.*|say what\b.*)$",
+    re.IGNORECASE,
+)
+QUESTION_START_RE = re.compile(
+    r"^(?:what|why|how|who|when|where|which|whose|do|does|did|can|could|is|are|was|were|will|would|should|have|has|had|may|might)\b",
+    re.IGNORECASE,
+)
+SAMPLE_BLOCKLIST_RE = re.compile(
+    r"\b(?:fag(?:got)?s?|nigg(?:er|a)s?|retard(?:ed)?|tard\w*|kys|kill yourself|"
+    r"rape[ds]?|raping|molest\w*|tranny|trannies|spic|chink|kike|coons?)\b",
+    re.IGNORECASE,
+)
+SAMPLE_STOPWORDS = {
+    "about", "after", "again", "also", "and", "any", "are", "because", "been", "before",
+    "being", "but", "can", "could", "did", "didnt", "does", "doing", "dont", "down",
+    "for", "from", "get", "got", "had", "has", "have", "here", "how", "into", "its",
+    "just", "like", "more", "not", "now", "off", "one", "only", "out", "over", "really",
+    "should", "some", "someone", "something", "than", "that", "thats", "the", "their",
+    "them", "then", "there", "these", "they", "thing", "think", "this", "those", "through",
+    "too", "under", "very", "want", "was", "well", "were", "what", "when", "where",
+    "which", "while", "who", "why", "will", "with", "would", "you", "your", "youre",
+}
 GENAI_FLAVOR_MOODS = (
-    "deadpan and clipped",
-    "playfully unhinged",
-    "dryly sarcastic",
-    "conspiratorially weird",
-    "scrappy and blunt",
-    "casual and a little feral",
+    "feral museum curator who has not slept in three days",
+    "playfully unhinged late-night radio host broadcasting from a swamp",
+    "dryly sarcastic medieval jester with a wifi connection",
+    "conspiratorially weird cryptid enthusiast running a book club",
+    "scrappy and blunt weird uncle who knows too much internet lore",
+    "casual and a little feral poet with a grudge against boring answers",
+    "chaotic scientist explaining the universe with increasingly strange hand gestures",
+    "deadpan goblin archivist who takes the bit far too seriously",
 )
 GENAI_FLAVOR_SAMPLE_LIMIT = 4
+REAL_CHAT_SAMPLE_LIMIT = 6
+REAL_CHAT_PROMPT_CHAR_CAP = 1800
 
 
 class AIChat(commands.Cog):
@@ -835,21 +923,31 @@ class AIChat(commands.Cog):
         self._provider_down_reason = str(error)
 
     def _local_fallback(self, history: list[dict[str, str]], user_content: str) -> str:
-        """In-character reply used when the AI provider can't answer."""
+        """Eccentric in-character reply used when the AI provider can't answer."""
         text = (user_content or "").strip()
         lowered = text.lower()
         if GREETING_RE.match(lowered) and len(text) <= 40:
             options = LOCAL_FALLBACK_GREETING
-        elif text.endswith("?"):
+        elif LAUGHTER_RE.match(lowered):
+            options = LOCAL_FALLBACK_LAUGHTER
+        elif THANKS_RE.match(lowered):
+            options = LOCAL_FALLBACK_THANKS
+        elif CONFUSION_RE.match(lowered):
+            options = LOCAL_FALLBACK_CONFUSION
+        elif "?" in text or QUESTION_START_RE.match(lowered):
             options = LOCAL_FALLBACK_QUESTION
+        elif DISAGREEMENT_RE.match(lowered):
+            options = LOCAL_FALLBACK_DISAGREEMENT
+        elif AGREEMENT_RE.match(lowered):
+            options = LOCAL_FALLBACK_AGREEMENT
         else:
             options = LOCAL_FALLBACK_GENERAL
-        previous = ""
-        for entry in reversed(history):
-            if entry.get("role") == "assistant":
-                previous = str(entry.get("content") or "").strip().lower()
-                break
-        choices = [line for line in options if line != previous] or list(options)
+        recent_assistant = [
+            str(entry.get("content") or "").strip().lower()
+            for entry in history
+            if entry.get("role") == "assistant"
+        ][-4:]
+        choices = [line for line in options if line not in recent_assistant] or list(options)
         return self._rng.choice(choices)
 
     @staticmethod
@@ -1006,6 +1104,100 @@ class AIChat(commands.Cog):
                 return candidate
         return None
 
+    async def _learned_voice(
+        self,
+        guild_id: int,
+        channel_id: int,
+        cfg: dict[str, Any],
+        user_content: str,
+        *,
+        limit: int = REAL_CHAT_SAMPLE_LIMIT,
+    ) -> tuple[list[str], list[str]]:
+        """Mine opted-in real chat for style examples and recurring phrases.
+
+        Only the same per-guild, per-channel corpus the generator learns from
+        is read. Names/mentions/links are stripped and toxic lines are skipped
+        before anything is shown to the semantic model as a voice example.
+        """
+        try:
+            rows = await self.bot.db.list_ai_corpus(  # type: ignore[attr-defined]
+                guild_id, int(channel_id), limit=400
+            )
+        except Exception:  # noqa: BLE001 - voice learning must never break replies
+            return [], []
+        strip_links = bool(cfg.get("strip_links", True))
+        strip_mentions = bool(cfg.get("strip_mentions", True))
+        pool: list[str] = []
+        seen: set[str] = set()
+        for row in rows:
+            try:
+                raw = str(row["content"] or "")
+            except (KeyError, IndexError, TypeError):
+                continue
+            if not raw.strip():
+                continue
+            raw = re.sub(r"@someone\b", " ", raw, flags=re.IGNORECASE)
+            cleaned = sanitize_generated(
+                raw, strip_mentions=strip_mentions, strip_links=strip_links
+            )
+            cleaned = " ".join(cleaned.split()).strip()
+            if not 12 <= len(cleaned) <= 220:
+                continue
+            words = re.findall(r"[a-z0-9']+", cleaned.lower())
+            if len(words) < 3 or len(set(words)) < 2:
+                continue
+            if SAMPLE_BLOCKLIST_RE.search(cleaned):
+                continue
+            key = cleaned.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            pool.append(cleaned)
+            if len(pool) >= 240:
+                break
+        if not pool:
+            return [], []
+        query_words = {
+            word
+            for word in re.findall(r"[a-z0-9']+", (user_content or "").lower())
+            if len(word) >= 3 and word not in SAMPLE_STOPWORDS
+        }
+        scored: list[tuple[float, str]] = []
+        total = max(1, len(pool))
+        for index, line in enumerate(pool):
+            line_words = set(re.findall(r"[a-z0-9']+", line.lower()))
+            overlap = len(line_words & query_words)
+            recency = 1.0 - (index / total)
+            jitter = self._rng.random() * 0.35
+            scored.append((overlap * 3.0 + recency * 1.4 + jitter, line))
+        scored.sort(key=lambda item: item[0], reverse=True)
+        samples: list[str] = []
+        used_chars = 0
+        for _, line in scored:
+            snippet = line[:200]
+            if snippet in samples:
+                continue
+            if samples and used_chars + len(snippet) > REAL_CHAT_PROMPT_CHAR_CAP:
+                break
+            samples.append(snippet)
+            used_chars += len(snippet)
+            if len(samples) >= limit:
+                break
+        phrase_counts: Counter[str] = Counter()
+        for line in pool:
+            tokens = re.findall(r"[a-z0-9']+", line.lower())
+            for size in (2, 3):
+                for start in range(0, max(0, len(tokens) - size + 1)):
+                    gram = tokens[start : start + size]
+                    if any(len(tok) < 2 or tok in SAMPLE_STOPWORDS for tok in gram):
+                        continue
+                    phrase = " ".join(gram)
+                    if SAMPLE_BLOCKLIST_RE.search(phrase):
+                        continue
+                    phrase_counts[phrase] += 1
+        phrases = [phrase for phrase, count in phrase_counts.most_common(30) if count >= 2][:8]
+        return samples, phrases
+
     async def _genai_flavor_lines(
         self,
         guild_id: int,
@@ -1068,7 +1260,8 @@ class AIChat(commands.Cog):
             (
                 "Your voice comes from a Genai Markov brain: chaotic, weird and unpredictable in "
                 "wording. But first actually comprehend what the member said or asked, then answer "
-                "that directly and appropriately."
+                "that directly and appropriately. Let the eccentric mood shape how you say it, "
+                "not whether you answer it."
             ),
         ]
         if samples:
@@ -1087,6 +1280,11 @@ class AIChat(commands.Cog):
                 "- If they asked a question, answer the question itself.",
                 "- If they made a statement, joke or complaint, respond to their actual point.",
                 "- Don't give a generic reaction when a real answer exists.",
+                (
+                    "- Sound eccentric and human: surprising word choices, a strange comparison or "
+                    "a committed bit are welcome as long as the reply still lands. Avoid assistant "
+                    "stock phrases, canned empathy, and repeating the shape of your last reply."
+                ),
                 "- Stay lowercase and natural. Write one to four complete sentences. Output only the reply.",
             ]
         )
@@ -1121,7 +1319,7 @@ class AIChat(commands.Cog):
         ]
         model = str(cfg.get("model") or "gpt-4o-mini")
         temperature = float(cfg.get("temperature") or 0.85)
-        budget = max(120, min(500, int(max_tokens or 220)))
+        budget = max(160, min(500, int(max_tokens or 220)))
         for attempt in range(2):
             try:
                 raw = await self.client.complete(
@@ -1133,7 +1331,7 @@ class AIChat(commands.Cog):
             except AIError as exc:
                 self._mark_provider_down(exc)
                 log.warning(
-                    "Semantic GenAi reply failed in %s: %s; using Markov voice",
+                    "Semantic GenAi reply failed in %s: %s; using local fallback voice",
                     getattr(channel, "id", "?"),
                     exc,
                 )
@@ -1398,6 +1596,12 @@ class AIChat(commands.Cog):
         style = self._style_payload(
             guild.id, message.channel.id, cfg, ambient=ambient, decision=decision
         )
+        voice_samples: list[str] = []
+        learned_phrases: list[str] = []
+        if not ambient or not self.generator.configured:
+            voice_samples, learned_phrases = await self._learned_voice(
+                guild.id, message.channel.id, cfg, content
+            )
         messages = [
             {
                 "role": "system",
@@ -1409,6 +1613,8 @@ class AIChat(commands.Cog):
                     tone=detect_tone(content),
                     style=style,
                     reply_to=reply_to,
+                    voice_samples=voice_samples,
+                    learned_phrases=learned_phrases,
                 ),
             },
             *history,
@@ -1551,9 +1757,9 @@ class AIChat(commands.Cog):
         author_line: str,
         reply: str,
     ) -> None:
-        if self.generator.configured:
-            return
         if not cfg.get("memory_enabled"):
+            return
+        if not self.client.configured:
             return
         if len(author_line) < 40:
             return
