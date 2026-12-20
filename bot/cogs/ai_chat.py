@@ -1443,17 +1443,18 @@ class AIChat(commands.Cog):
                     history=history,
                     max_tokens=max_tokens,
                 )
-            if reply is None:
+                if reply is None:
+                    # When the model is unavailable (out of tokens, rate limited,
+                    # or unreachable), stay coherent and in character instead of
+                    # answering a direct question with random Markov text.
+                    reply = self._local_fallback(history, content)
+            else:
                 reply = await self._generator_reply(
                     guild, message.channel, cfg, ambient=ambient, history=history
                 )
-            if reply is None:
-                if ambient:
+                if reply is None:
                     self.tracker.note_bot_message(guild.id, message.channel.id, ambient=True)
                     return
-                reply = await self._local_learned_line(guild.id, int(message.channel.id), cfg)
-                if reply is None:
-                    reply = self._local_fallback(history, content)
         else:
             if not self._provider_ready():
                 last_error = AIError(
@@ -1824,12 +1825,6 @@ class AIChat(commands.Cog):
                 history=history,
                 max_tokens=max_tokens,
             )
-            if reply is None:
-                reply = await self._generator_reply(
-                    guild, ctx.channel, cfg, ambient=False, history=history
-                )
-            if reply is None:
-                reply = await self._local_learned_line(guild.id, int(ctx.channel.id), cfg)
             if reply is None:
                 reply = self._local_fallback(history, question)
         else:

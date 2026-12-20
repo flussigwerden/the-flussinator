@@ -218,21 +218,31 @@ def test_generator_url_defaults_on_and_can_be_disabled(monkeypatch) -> None:
     assert generator_service_url() == "http://127.0.0.1:4567"
 
 
-def test_generator_reply_skips_degenerate_lines_in_the_batch(tmp_path, monkeypatch) -> None:
+def test_ambient_generator_skips_degenerate_lines_in_the_batch(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
     channel = _Channel()
-    mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
-    message = _human_message(channel, "<@999> what do you think?", mentions=[mention])
+    message = _human_message(channel, "anyone else think the update is mid?")
     cog, client = _make_cog()
-    cog.client = _UnconfiguredClient()  # type: ignore[assignment]
     fake = _FakeGenerator(["hi", "@someone", "lol okay", "the server is lagging again but honestly same"])
     cog.generator = fake  # type: ignore[assignment]
     cog.bot.db.corpus_rows = [
         {"content": "the server is lagging again", "author_name": "Mika"},
         {"content": "honestly same every night", "author_name": "Mika"},
     ]
+    history = [{"role": "user", "content": "Mika: anyone else think the update is mid?"}]
 
-    asyncio.run(AIChat.on_message(cog, message))
+    asyncio.run(
+        AIChat._reply(
+            cog,
+            message,
+            message.guild,
+            cog.cfg,
+            history,
+            ambient=True,
+            author_line="Mika: anyone else think the update is mid?",
+            user_content="anyone else think the update is mid?",
+        )
+    )
 
     assert client.calls == []
     assert len(fake.calls) == 1
@@ -240,7 +250,7 @@ def test_generator_reply_skips_degenerate_lines_in_the_batch(tmp_path, monkeypat
     assert channel.sent[0]["content"] == "the server is lagging again but honestly same"
 
 
-def test_generator_all_degenerate_uses_local_markov_before_canned_fallback(
+def test_direct_reply_when_provider_unconfigured_uses_local_fallback(
     tmp_path, monkeypatch
 ) -> None:
     monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
@@ -249,23 +259,22 @@ def test_generator_all_degenerate_uses_local_markov_before_canned_fallback(
     message = _human_message(channel, "<@999> what do you think?", mentions=[mention])
     cog, client = _make_cog()
     cog.client = _UnconfiguredClient()  # type: ignore[assignment]
-    fake = _FakeGenerator(["hi", "lol okay", "why", "test", "@someone"])
+    fake = _FakeGenerator(["the server is lagging again but honestly same"])
     cog.generator = fake  # type: ignore[assignment]
     cog.bot.db.corpus_rows = [
         {"content": "the server is lagging again", "author_name": "Mika"},
         {"content": "honestly same every night", "author_name": "Mika"},
-        {"content": "the server is lagging again but honestly same", "author_name": "Mika"},
     ]
 
     asyncio.run(AIChat.on_message(cog, message))
 
     assert client.calls == []
-    assert len(fake.calls) == 2
+    assert fake.calls == []
     assert len(channel.sent) == 1
     content = channel.sent[0]["content"]
+    assert content in LOCAL_FALLBACK_QUESTION
     assert content == content.lower()
     assert "backup" not in content
-    assert len(content.split()) >= 2
 
 
 def test_ambient_chat_uses_pure_genai_service_without_provider(tmp_path, monkeypatch) -> None:
@@ -439,7 +448,7 @@ def test_semantic_reply_retries_stray_token_before_sending(tmp_path, monkeypatch
     assert channel.sent[0]["content"] == "honestly, the update is fine, just a weird patch."
 
 
-def test_semantic_failure_falls_back_to_genai_random_line(tmp_path, monkeypatch) -> None:
+def test_semantic_failure_uses_coherent_local_fallback_for_direct_replies(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
     channel = _Channel()
     mention = SimpleNamespace(id=BOT_ID, display_name="THE FLUSSINATOR.")
@@ -455,7 +464,10 @@ def test_semantic_failure_falls_back_to_genai_random_line(tmp_path, monkeypatch)
 
     assert len(failing.calls) == 1
     assert len(channel.sent) == 1
-    assert channel.sent[0]["content"] == "the server is lagging again but honestly same"
+    content = channel.sent[0]["content"]
+    assert content in LOCAL_FALLBACK_QUESTION
+    assert content != "the server is lagging again but honestly same"
+    assert content == content.lower()
 
 
 def test_reply_with_cold_cache_fetches_bot_message_and_quotes_it() -> None:

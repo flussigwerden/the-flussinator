@@ -39,35 +39,56 @@ class BotRuntime:
         self._task = asyncio.create_task(self._run(token), name="kestrel-discord-bot")
 
     async def _run(self, token: str) -> None:
-        assert self.bot is not None
-        try:
-            await self.bot.start(token)
-        except discord.LoginFailure:
-            log.error("Discord rejected DISCORD_TOKEN. Staying in demo mode.")
-            self.hub.connection_failed(
-                "Discord rejected the bot token. Double-check DISCORD_TOKEN in .env, then restart."
-            )
-        except discord.PrivilegedIntentsRequired:
-            log.error(
-                "Discord rejected privileged intents. Enable Server Members and Message Content "
-                "in the Developer Portal under Bot settings, then restart."
-            )
-            self.hub.connection_failed(
-                "Enable Server Members Intent and Message Content Intent in the Discord Developer "
-                "Portal (Bot settings), then restart THE FLUSSINATOR."
-            )
-        except asyncio.CancelledError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            log.exception("The Discord bot stopped unexpectedly")
-            if not self._closing:
-                self.hub.connection_failed(f"The Discord bot stopped unexpectedly: {exc}")
-        finally:
+        retry_delay = 5.0
+        while not self._closing:
+            self.bot = KestrelBot(self.store, self.hub, self.db)
+            fatal = False
+            connected = False
             try:
-                if self.bot is not None and not self.bot.is_closed():
-                    await self.bot.close()
-            except Exception:  # noqa: BLE001
-                pass
+                await self.bot.start(token)
+            except discord.LoginFailure:
+                fatal = True
+                log.error("Discord rejected DISCORD_TOKEN. Staying in demo mode.")
+                self.hub.connection_failed(
+                    "Discord rejected the bot token. Double-check DISCORD_TOKEN in .env, then restart."
+                )
+            except discord.PrivilegedIntentsRequired:
+                fatal = True
+                log.error(
+                    "Discord rejected privileged intents. Enable Server Members and Message Content "
+                    "in the Developer Portal under Bot settings, then restart."
+                )
+                self.hub.connection_failed(
+                    "Enable Server Members Intent and Message Content Intent in the Discord Developer "
+                    "Portal (Bot settings), then restart THE FLUSSINATOR."
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                log.exception("The Discord bot stopped unexpectedly")
+                if not self._closing:
+                    self.hub.connection_failed(
+                        f"The Discord bot stopped unexpectedly: {exc}. Retrying automatically."
+                    )
+            finally:
+                connected = bool(
+                    connected or (self.bot is not None and self.bot.is_ready())
+                )
+                try:
+                    if self.bot is not None and not self.bot.is_closed():
+                        await self.bot.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if fatal or self._closing:
+                break
+            if connected:
+                retry_delay = 5.0
+            log.info("Retrying Discord connection in %.0f seconds", retry_delay)
+            try:
+                await asyncio.sleep(retry_delay)
+            except asyncio.CancelledError:
+                raise
+            retry_delay = min(60.0, retry_delay * 2)
 
     async def stop(self) -> None:
         self._closing = True

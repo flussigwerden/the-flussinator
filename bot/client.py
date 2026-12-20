@@ -157,7 +157,11 @@ class KestrelBot(commands.Bot):
             log.info("Logged in as %s (primary guild: %s)", self.user, guild.name)
             try:
                 await self.change_presence(
-                    activity=discord.Activity(type=discord.ActivityType.watching, name=f"over {guild.name}")
+                    activity=discord.Activity(
+                        type=discord.ActivityType.playing,
+                        name="my favorite color is white",
+                    ),
+                    status=discord.Status.online,
                 )
             except Exception:  # noqa: BLE001
                 pass

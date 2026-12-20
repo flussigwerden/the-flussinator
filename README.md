@@ -184,14 +184,16 @@ generated line from the learned corpus instead.
   going silent. The model is also instructed to keep the conversation going and
   ask for clarification when a message is confusing.
 - **Runs without credits:** if the AI provider is out of credits, rate-limited,
-  rejecting the key or unreachable, THE FLUSSINATOR switches to the GenAi
-  generator service's Markov voice (then a built-in local fallback voice) and
-  keeps answering direct mentions, replies and `/ask` in lowercase instead of
-  going silent. It cools down before retrying the provider so a dead account
-  doesn't slow every reply, and learned Markov generation keeps working from the
-  stored corpus. The self-hosted GenAi generator service is the primary free
-  path when `GENAI_GENERATOR_URL` is configured and its failures fall back to
-  local Markov automatically.
+  rejecting the key or unreachable, THE FLUSSINATOR keeps answering direct
+  mentions, replies and `/ask` in lowercase with a coherent, in-character local
+  fallback voice (greeting, question or statement aware) instead of spouting
+  random Markov text or going silent. It cools down before retrying the provider
+  so a dead account doesn't slow every reply. Ambient chat and learned
+  auto-generation still use the GenAi generator service (then local Markov) and
+  are unaffected by provider credits. If Discord itself fails to connect at
+  startup (for example while the network is still waking up), the runtime keeps
+  retrying automatically until it reconnects, and the scheduled task re-checks
+  the runner every five minutes.
 - **Reply awareness:** replying directly to one of THE FLUSSINATOR's messages
   counts as direct conversation — no mention needed. The bot resolves the quoted
   message (falling back to its recent sent-message cache if Discord's cache is

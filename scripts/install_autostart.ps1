@@ -16,6 +16,10 @@ $action = New-ScheduledTaskAction `
     -WorkingDirectory $root
 
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+# Re-check every five minutes so a dropped runner (sleep, logoff, killed
+# process) comes back without waiting for the next logon. When the runner is
+# already alive, MultipleInstances=IgnoreNew makes this a harmless no-op.
+$watchdog = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 5)
 
 $settings = New-ScheduledTaskSettingsSet `
     -AllowStartIfOnBatteries `
@@ -34,7 +38,7 @@ $principal = New-ScheduledTaskPrincipal `
 Register-ScheduledTask `
     -TaskName $taskName `
     -Action $action `
-    -Trigger $trigger `
+    -Trigger @($trigger, $watchdog) `
     -Settings $settings `
     -Principal $principal `
     -Description "Starts THE FLUSSINATOR Discord bot and control room automatically and keeps it running." `
