@@ -52,6 +52,8 @@ def test_system_prompt_layers_memory_and_tone() -> None:
     assert "Test Server" in DEFAULT_SYSTEM_PROMPT or "{server}" in DEFAULT_SYSTEM_PROMPT
     assert "eccentric" in DEFAULT_SYSTEM_PROMPT.lower()
     assert "weird" in DEFAULT_SYSTEM_PROMPT.lower()
+    assert "nearly incomprehensible" in DEFAULT_SYSTEM_PROMPT.lower()
+    assert "swamp oracle" in DEFAULT_SYSTEM_PROMPT.lower()
 
 
 def test_system_prompt_includes_real_chat_voice_before_guardrails() -> None:

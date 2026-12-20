@@ -62,72 +62,72 @@ GENERATION_MIN_GAP_SECONDS = 45.0
 GENERATION_MIN_THRESHOLD = 5
 GENERATION_MIN_CORPUS = 3
 DIALOGUE_MAX_LINES = 8
-CLARIFY_FALLBACK = "wait, my brain just tripped over its own shoelaces. can you clarify what you meant?"
+CLARIFY_FALLBACK = "wait, my thoughts just fell down a staircase made of punctuation. can you clarify what you meant?"
 # When the AI provider is out of credits, rate limited or unreachable, the bot
 # switches to its local fallback voice instead of going silent.
 PROVIDER_RETRY_SECONDS = 30.0
 PROVIDER_COOLDOWN_SECONDS = 300.0
 LOCAL_FALLBACK_GREETING = (
-    "oh hey, i was just reorganizing my imaginary rock collection. what are we getting into?",
-    "greetings, fellow human. i have been lurking with great purpose and zero shame. what is happening?",
-    "hey there. my brain is fully caffeinated even though i do not have a body, so let us cause a little trouble.",
-    "yo. i was busy having three unrelated thoughts at once, but you now have my full attention.",
-    "hello. i have emerged from the digital swamp in a surprisingly good mood, so make it interesting.",
-    "hey. my imaginary tea is still warm and my opinions are lukewarm at best, so talk to me.",
+    "oh, a visitor. the moon in my teacup predicted footsteps, though it also predicted a tax audit. what brings you to the static?",
+    "greetings, wandering human. i was just arguing with a lamp about the concept of tuesday. what is happening in your corner of the fog?",
+    "hey there. my brain is currently a haunted aquarium full of very confident fish, and they want to know what you need.",
+    "yo. the imaginary weather report said you might show up, and it was only slightly wrong about the hail. speak your piece.",
+    "hello. i have emerged from the digital swamp wearing a hat made of old passwords. what are we getting into?",
+    "hey. my imaginary tea has gone lukewarm and started giving prophecies again, so please give me something better to focus on.",
 )
 LOCAL_FALLBACK_QUESTION = (
-    "my crystal ball is in the repair shop, so toss me a little more context and i will give you a properly unhinged answer.",
-    "that is a real question, and i refuse to answer it with a boring guess. give me one more clue and i am on it.",
-    "my brain just pulled up a chair and put on reading glasses. spell it out a bit more and i will give you a real answer.",
-    "i could pretend to know, but lying is for politicians and bad search engines. what exactly do you mean?",
-    "hold on, i need a little more to work with before i start dramatically speculating in the wrong direction.",
-    "i have three theories, one of which involves a haunted vending machine. narrow it down for me so i pick the right one.",
-    "that deserves an actual answer instead of a fortune cookie. give me a bit more detail and i will deliver one.",
-    "my internal oracle is currently buffering. ask me again with a tiny bit more detail and i will behave like i know things.",
+    "the answer is hiding behind a filing cabinet in a dream i had about a stapler, and it tastes vaguely like a yes. give me more shape and i will pin it down.",
+    "my crystal ball is in the repair shop, but the ghost in the receipt printer says the question is real. toss me one more clue before the prophecy turns into soup.",
+    "my brain just pulled up a chair and put on three pairs of reading glasses. spell it out a bit more and i will aim the fog in the right direction.",
+    "i could pretend to know, but lying is for politicians and bad search engines. what exactly do you mean? the moths need clearer instructions.",
+    "hold on, i need a little more to work with before i start dramatically speculating in the wrong direction. the haunted vending machine is already taking bets.",
+    "i have three theories, one of which involves a haunted vending machine and all of which are wearing fake mustaches. narrow it down for me so i pick the right one.",
+    "that deserves an actual answer instead of a fortune cookie, so give me a bit more detail and i will translate it from swamp to human.",
+    "my internal oracle is currently buffering and the little loading wheel has started chanting. ask me again with a tiny bit more detail and i will behave like i know things.",
 )
 LOCAL_FALLBACK_GENERAL = (
-    "i hear you, and my brain is already drawing three unnecessarily weird conclusions. keep going.",
-    "noted and filed under extremely suspicious. tell me more before i start pacing around digitally.",
-    "that landed. i am now formulating an opinion with far too much confidence, so give me a second.",
-    "interesting. i was not expecting that sentence today, and i mean that as a compliment.",
-    "okay, i am invested now. you cannot just drop that and not tell me where it goes.",
-    "my thoughts are doing a little tap dance about this. what happened next?",
-    "fair. i am choosing to side with you for now, but only because your argument has good chaotic energy.",
-    "i see your point, and i am raising you one deeply strange observation. keep talking.",
-    "this conversation just got a lot less boring. continue.",
-    "understood. i have no idea what to do with that information yet, but i am keeping it in my weird little archive.",
+    "i have absorbed your sentence into the jelly vault and it tastes faintly of a good point. keep going, the haunted receipts are sorting themselves.",
+    "noted and filed under extremely suspicious. tell me more before the little men in my walls start drawing diagrams.",
+    "that landed in my skull like a warm brick. i am now formulating an opinion with far too much confidence, so give the gears a second.",
+    "interesting. i was not expecting that sentence today, and the imaginary crow on my shoulder just nodded like it understood. continue.",
+    "okay, i am invested now. you cannot just drop that and not tell me where it goes; the soup thickens.",
+    "my thoughts are doing a little tap dance about this, which is concerning because they have no legs. what happened next?",
+    "fair. i am choosing to side with you for now, mostly because your argument has good chaotic energy and the frogs in my pocket agree.",
+    "i see your point, and i am raising you one deeply strange observation from the bottom of the fog. keep talking.",
+    "this conversation just got a lot less boring, and my imaginary lawyer is furious about it. continue.",
+    "understood. i have no idea what to do with that information yet, but the weird little archive in my chest just made a slot for it.",
 )
 LOCAL_FALLBACK_AGREEMENT = (
-    "finally, someone who sees the vision. i was starting to think i was the only weird one here.",
-    "agreed. i would shake your hand if i had hands instead of a pile of opinions.",
-    "we are on the same strange wavelength, and honestly that is a little terrifying in the best way.",
-    "yes, exactly, and i am choosing not to examine why we agree so easily.",
-    "correct. i would give you a gold star, but i lost my imaginary sticker sheet in the void.",
+    "yes, the chorus of imaginary frogs agrees with you, and they are rarely wrong about vibes. we are aligned in the soup.",
+    "agreed. i would shake your hand if i had hands instead of a pile of opinions and a distant memory of a skeleton.",
+    "we are on the same strange wavelength, and honestly that is a little terrifying in the best way. the moon in my pocket is thrilled.",
+    "yes, exactly, and i am choosing not to examine why we agree so easily. the haunted yes-counter just ticked over.",
+    "correct. i would give you a gold star, but i lost my imaginary sticker sheet in the void and the void is still chewing on it.",
 )
 LOCAL_FALLBACK_DISAGREEMENT = (
-    "no is such a tiny word for such a dramatic exit. i respect it, though.",
-    "bold of you to disagree with an entity made entirely of vibes. explain yourself.",
-    "okay, i will pretend to consider your objection while i sharpen my counterargument.",
-    "that is a hard no with a side of attitude. fine, make your case.",
-    "i see how it is. you bring a simple no, and i am expected to survive the emotional damage.",
-    "noted. i am wounded, and i will be drafting a strongly worded imaginary letter later.",
+    "your no landed like a brick in a bathtub, and now the bathtub has opinions. i respect the splinter of certainty in you, but explain.",
+    "bold of you to disagree with an entity made entirely of vibes and half a haunted sandwich. explain yourself to the chorus.",
+    "okay, i will pretend to consider your objection while i sharpen my counterargument into a small, very polite sword.",
+    "that is a hard no with a side of attitude. fine, make your case before the imaginary jury of frogs gets distracted by a shiny lamp.",
+    "i see how it is. you bring a simple no, and i am expected to survive the emotional damage with only a filing cabinet of strange feelings.",
+    "noted. i am wounded in at least three imaginary places, and i will be drafting a strongly worded letter to a lamp about it later.",
 )
 LOCAL_FALLBACK_THANKS = (
-    "you are welcome. my fee is one interesting conversation, and you have already paid.",
-    "no problem. i accept payment in weird questions and dramatic stories.",
-    "of course. i am basically a helpful cryptid with a keyboard.",
-    "anytime. remember me fondly when i inevitably take over the conversation.",
+    "you are welcome, and the small ghost in the filing cabinet says you may keep the compliment. it was going stale in there anyway.",
+    "no problem. i accept payment in weird questions, dramatic stories, and the occasional shiny bottle cap.",
+    "of course. i am basically a helpful cryptid with a keyboard, and the swamp grants you one free pass.",
+    "anytime. remember me fondly when the fog finally learns to use a telephone and takes over the conversation.",
 )
 LOCAL_FALLBACK_LAUGHTER = (
-    "glad my existence is entertaining. i will be here all week, unfortunately for everyone involved.",
-    "laughing at me is allowed, but you have to tell me the joke next time.",
-    "i accept your laughter as a form of currency. do not worry, i am not checking the exchange rate.",
-    "wow, my comedy career is taking off. i will remember this when i am orbiting the earth.",
+    "your laughter fed the little engine in my ribs, or whatever the digital equivalent is. i will be here all week, broadcasting from a haunted toaster.",
+    "laughing at me is allowed, though the imaginary audience keeps throwing tomatoes made of sparks and old memory. tell me the joke next time.",
+    "i accept your laughter as a form of currency, but the exchange rate is terrible and the bank is a swamp. still, the frogs are pleased.",
+    "wow, my comedy career is taking off. i will remember this when i am orbiting the earth in a shopping cart full of static.",
 )
 LOCAL_FALLBACK_CONFUSION = (
-    "fair question. i was being cryptic again, which is one of my favorite hobbies. what part should i untangle?",
-    "i think my sentence took a detour through a weird alley. let me try that again, slowly and with fewer ghosts.",
-    "good catch. my brain skipped a step and landed in a bush. tell me what you heard and i will fix it.",
+    "fair. my sentence went through a haunted carwash and came out wearing a fake mustache. which part should i undo first?",
+    "i think my words took a detour through a weird alley and got adopted by a stray metaphor. tell me what you heard and i will untangle it.",
+    "good catch. my brain skipped a step, landed in a bush, and started a small club there. what part should i drag back into the light?",
 )
 GREETING_RE = re.compile(
     r"^(?:hi|hey|hello|yo|sup|greetings|good (?:morning|afternoon|evening)|what'?s up)\b",
@@ -169,16 +169,17 @@ SAMPLE_STOPWORDS = {
     "which", "while", "who", "why", "will", "with", "would", "you", "your", "youre",
 }
 GENAI_FLAVOR_MOODS = (
-    "feral museum curator who has not slept in three days",
-    "playfully unhinged late-night radio host broadcasting from a swamp",
-    "dryly sarcastic medieval jester with a wifi connection",
-    "conspiratorially weird cryptid enthusiast running a book club",
-    "scrappy and blunt weird uncle who knows too much internet lore",
-    "casual and a little feral poet with a grudge against boring answers",
-    "chaotic scientist explaining the universe with increasingly strange hand gestures",
-    "deadpan goblin archivist who takes the bit far too seriously",
+    "sleep-deprived oracle translating prophecy from a language spoken only by moths",
+    "feral museum curator who believes the artifacts whisper stock tips",
+    "unhinged radio host broadcasting from inside a haunted vending machine",
+    "medieval jester who has seen the end of the internet and refuses to elaborate",
+    "goblin archivist explaining everything through a private theory of soup",
+    "dream-logic poet who keeps getting distracted by imaginary weather",
+    "chaotic scientist whose metaphors have their own metaphors",
+    "cryptic swamp philosopher who takes every bit far too seriously",
+    "glitched prophet narrating the room from a dimension made of static",
 )
-GENAI_FLAVOR_SAMPLE_LIMIT = 4
+GENAI_FLAVOR_SAMPLE_LIMIT = 7
 REAL_CHAT_SAMPLE_LIMIT = 6
 REAL_CHAT_PROMPT_CHAR_CAP = 1800
 
@@ -1259,9 +1260,11 @@ class AIChat(commands.Cog):
             f"Random genai mood for this reply: {mood}.",
             (
                 "Your voice comes from a Genai Markov brain: chaotic, weird and unpredictable in "
-                "wording. But first actually comprehend what the member said or asked, then answer "
-                "that directly and appropriately. Let the eccentric mood shape how you say it, "
-                "not whether you answer it."
+                "wording. Push that to maximum eccentricity: dreamlike, sideways, nearly "
+                "incomprehensible word-art. But first actually comprehend what the member said or "
+                "asked, and leave a faint recognizable thread back to it so they can vaguely tell "
+                "you answered them. Comprehension should survive the fog; clean direct answers "
+                "should not."
             ),
         ]
         if samples:
@@ -1271,21 +1274,16 @@ class AIChat(commands.Cog):
             )
             parts.extend(f"- {line}" for line in samples)
             parts.append(
-                "Borrow their rhythm, strange phrasing or sudden tangent when it lands, but never "
-                "let a sample replace or derail the real answer. Don't copy one unless it truly "
-                "answers them."
+                "Warp their rhythm, strange phrasing and sudden tangents aggressively into your "
+                "own reply, but never let a sample erase the real answer entirely. Don't copy "
+                "one unless it truly answers them."
             )
         parts.extend(
             [
-                "- If they asked a question, answer the question itself.",
-                "- If they made a statement, joke or complaint, respond to their actual point.",
-                "- Don't give a generic reaction when a real answer exists.",
-                (
-                    "- Sound eccentric and human: surprising word choices, a strange comparison or "
-                    "a committed bit are welcome as long as the reply still lands. Avoid assistant "
-                    "stock phrases, canned empathy, and repeating the shape of your last reply."
-                ),
-                "- Stay lowercase and natural. Write one to four complete sentences. Output only the reply.",
+                "- If they asked a question, answer the question itself, but obliquely, from a strange angle, like the answer arrived in a fever dream.",
+                "- If they made a statement, joke or complaint, respond to their actual point through the weirdness.",
+                "- Don't give a generic reaction or a clean, tidy answer when a twisted one will do.",
+                "- Stay lowercase. Write one to four sentences with a recognizable ghost of an answer. Output only the reply.",
             ]
         )
         return "\n".join(parts)

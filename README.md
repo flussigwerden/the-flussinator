@@ -191,9 +191,12 @@ generated line from the learned corpus instead.
   Durable memory extraction now also runs while the GenAi generator service is
   enabled, so preferences, hobbies and running jokes are remembered between
   conversations.
-- **Eccentric, not robotic:** the persona leans into odd comparisons, dry
-  absurdity, sudden specific tangents and committed bits while still answering
-  the actual point in lowercase, well-formed sentences.
+- **Nearly incomprehensible, still vaguely there:** the persona is a
+  dream-logical swamp oracle. Replies arrive sideways through bizarre
+  metaphors, invented proverbs, weird cosmology and sudden swerves that still
+  leave a faint glowing thread back to what the member actually said.
+  Spelling, grammar, punctuation, complete clauses, lowercase and the
+  serious-tone drop-the-fog rule all still hold.
 - **Runs without credits:** if the AI provider is out of credits, rate-limited,
   rejecting the key or unreachable, THE FLUSSINATOR keeps answering direct
   mentions, replies and `/ask` in lowercase with a varied, eccentric local
