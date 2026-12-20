@@ -54,6 +54,7 @@ def test_system_prompt_layers_memory_and_tone() -> None:
     assert "weird" in DEFAULT_SYSTEM_PROMPT.lower()
     assert "nearly incomprehensible" in DEFAULT_SYSTEM_PROMPT.lower()
     assert "swamp oracle" in DEFAULT_SYSTEM_PROMPT.lower()
+    assert "prophecy that only accidentally fits" in DEFAULT_SYSTEM_PROMPT.lower()
 
 
 def test_system_prompt_includes_real_chat_voice_before_guardrails() -> None:

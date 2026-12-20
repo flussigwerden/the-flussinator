@@ -233,22 +233,51 @@ def test_generator_service_is_the_default_brain() -> None:
         assert line.endswith((".", "?", "!"))
 
 
-def test_local_fallback_is_eccentric_and_context_aware() -> None:
+def test_local_fallback_is_procedural_eccentric_and_context_aware() -> None:
     cog, _ = _make_cog()
-    assert cog._local_fallback([], "no") in LOCAL_FALLBACK_DISAGREEMENT
-    assert cog._local_fallback([], "what do you think?") in LOCAL_FALLBACK_QUESTION
-    assert cog._local_fallback([], "lol") in LOCAL_FALLBACK_LAUGHTER
-    assert cog._local_fallback([], "thanks") in LOCAL_FALLBACK_THANKS
-    assert cog._local_fallback([], "hello there") in LOCAL_FALLBACK_GREETING
-    assert cog._local_fallback([], "yeah") in LOCAL_FALLBACK_AGREEMENT
-    assert cog._local_fallback([], "i moved it to an alt") in LOCAL_FALLBACK_GENERAL
-    picked = cog._local_fallback([], "no")
-    history = [{"role": "assistant", "content": picked}]
-    for _ in range(5):
-        picked = cog._local_fallback(history, "no")
-        assert picked in LOCAL_FALLBACK_DISAGREEMENT
+    assert cog._fallback_category("no") == "disagreement"
+    assert cog._fallback_category("what do you think?") == "question"
+    assert cog._fallback_category("lol") == "laughter"
+    assert cog._fallback_category("thanks") == "thanks"
+    assert cog._fallback_category("hello there") == "greeting"
+    assert cog._fallback_category("yeah") == "agreement"
+    assert cog._fallback_category("i moved it to an alt") == "general"
+    assert cog._fallback_category("what do you mean?") == "confusion"
+    assert cog._fallback_topic("what do you think about the robotic update?") in {
+        "robotic",
+        "update",
+    }
+    line = cog._fog_fallback("general", "update")
+    assert "update" in line
+    assert line == line.lower()
+    assert line.endswith((".", "?", "!"))
+    assert len(line.split()) >= 12
+
+    history: list[dict[str, str]] = []
+    for _ in range(20):
+        picked = cog._local_fallback(history, "what do you think about the robotic update?")
+        assert picked == picked.lower()
+        assert picked.endswith((".", "?", "!"))
+        assert "backup" not in picked
+        assert len(picked.split()) >= 10
         history.append({"role": "assistant", "content": picked})
-    assert len({entry["content"] for entry in history}) >= 4
+    assert len({entry["content"] for entry in history}) >= 8
+    assert any("update" in entry["content"] or "robotic" in entry["content"] for entry in history)
+
+
+def test_fallback_turns_are_hidden_from_the_model_history() -> None:
+    cog, _ = _make_cog()
+    fallback = cog._local_fallback([], "no")
+    assert cog._prompt_history([{"role": "assistant", "content": fallback}]) == []
+    assert cog._prompt_history(
+        [
+            {"role": "user", "content": "Mika: no"},
+            {"role": "assistant", "content": "the fog disagrees in a very specific way."},
+        ]
+    ) == [
+        {"role": "user", "content": "Mika: no"},
+        {"role": "assistant", "content": "the fog disagrees in a very specific way."},
+    ]
 
 
 def test_generator_url_defaults_on_and_can_be_disabled(monkeypatch) -> None:
@@ -314,8 +343,10 @@ def test_direct_reply_when_provider_unconfigured_uses_local_fallback(
     assert fake.calls == []
     assert len(channel.sent) == 1
     content = channel.sent[0]["content"]
-    assert content in LOCAL_FALLBACK_QUESTION
+    assert content not in (LOCAL_FALLBACK_QUESTION + LOCAL_FALLBACK_GENERAL)
     assert content == content.lower()
+    assert content.endswith((".", "?", "!"))
+    assert len(content.split()) >= 10
     assert "backup" not in content
 
 
@@ -458,7 +489,9 @@ def test_semantic_reply_answers_question_with_genai_flavor(tmp_path, monkeypatch
     system = semantic.calls[0]["messages"][0]["content"]
     assert "## Genai comprehension layer" in system
     assert "the server is lagging again but honestly same" in system
-    assert "answer the question itself" in system
+    assert "prophecy that only accidentally fits" in system
+    assert "never name the topic plainly" in system
+    assert "answer it obliquely" in system
     assert len(fake.calls) == 1
     assert fake.calls[0]["count"] == 5
     assert (tmp_path / f"{CHANNEL_ID}.txt").read_text(encoding="utf-8").splitlines() == [
@@ -565,9 +598,11 @@ def test_semantic_failure_uses_coherent_local_fallback_for_direct_replies(tmp_pa
     assert len(failing.calls) == 1
     assert len(channel.sent) == 1
     content = channel.sent[0]["content"]
-    assert content in LOCAL_FALLBACK_QUESTION
+    assert content not in (LOCAL_FALLBACK_QUESTION + LOCAL_FALLBACK_GENERAL)
     assert content != "the server is lagging again but honestly same"
     assert content == content.lower()
+    assert content.endswith((".", "?", "!"))
+    assert len(content.split()) >= 10
 
 
 def test_reply_with_cold_cache_fetches_bot_message_and_quotes_it() -> None:

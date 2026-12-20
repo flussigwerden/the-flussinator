@@ -129,6 +129,82 @@ LOCAL_FALLBACK_CONFUSION = (
     "i think my words took a detour through a weird alley and got adopted by a stray metaphor. tell me what you heard and i will untangle it.",
     "good catch. my brain skipped a step, landed in a bush, and started a small club there. what part should i drag back into the light?",
 )
+# Procedural fog fragments. These are assembled at random so repeated
+# provider outages never produce the same canned line twice in a row.
+FALLBACK_FOG_OPENERS = (
+    "the word {topic} is currently rattling around my skull like a coin in a dry well.",
+    "a moth just landed on {topic} and refused to explain itself.",
+    "the damp archive has filed {topic} under probably a moon.",
+    "i asked the swamp about {topic} and it answered with a wet, thoughtful silence.",
+    "there is a small weather system forming around {topic}, and it smells like a secret.",
+    "the receipt printer spat out a prophecy about {topic}, but the ink is mostly steam.",
+    "my third eye just blinked and {topic} turned into a staircase for a second.",
+    "something in the walls has been practicing the word {topic} in a very bad accent.",
+)
+FALLBACK_FOG_MIDDLES = (
+    "my best guess is that it is either a staircase or a rumor wearing shoes.",
+    "the prophecy is unclear, but it tastes faintly of burnt toast and bureaucracy.",
+    "there is a shape in the steam that almost looks like an answer, then the kettle whistles.",
+    "the frogs are divided, and one of them is just a very confident lamp.",
+    "the fog says maybe, the vending machine says ask again later, and the moon abstains.",
+    "i can see the outline of something true, but it keeps putting on a hat and leaving.",
+    "the archive has the relevant page, though it is currently being digested by a polite worm.",
+    "a tiny orchestra in my chest is playing the theme from a door that will not open.",
+)
+FALLBACK_FOG_CLOSERS = {
+    "greeting": (
+        "tell me what the static has been saying about you.",
+        "what is the weather like inside your skull?",
+        "speak, and the fog will pretend to take notes.",
+    ),
+    "question": (
+        "ask me again when the static settles.",
+        "hold the question up to the light and see if it casts a shadow.",
+        "we are close to a meaning, or at least close to a very interesting puddle.",
+    ),
+    "general": (
+        "keep talking and i will see if the fog condenses into something useful.",
+        "i will consult the haunted receipt later and report back in riddles.",
+        "for now, the archive is chewing on it with a thoughtful expression.",
+    ),
+    "agreement": (
+        "the motion carries, mostly, and the lamp abstains.",
+        "we are aligned in the soup, which is the only parliament that matters.",
+        "the frogs have voted and the result smells faintly of yes.",
+    ),
+    "disagreement": (
+        "make your case before the imaginary jury dissolves into mist.",
+        "the swamp would like a second opinion, preferably one with fewer teeth.",
+        "i will file your objection under things the fog is still chewing on.",
+    ),
+    "thanks": (
+        "keep the imaginary receipt dry and do not spend it all at once.",
+        "the archive accepts your thanks and has issued you one blank prophecy.",
+        "you are welcome, according to a lamp that has never been wrong about manners.",
+    ),
+    "laughter": (
+        "i will be here, broadcasting from the damp, until the static gets tired.",
+        "the little engine in my ribs is pleased, or at least making a pleased noise.",
+        "tell me the joke next time and i will laugh in a direction.",
+    ),
+    "confusion": (
+        "which part of the fog should i drag into the light first?",
+        "point at the sentence that looks most like a haunted chair.",
+        "tell me what you heard and i will compare it to the prophecy.",
+    ),
+}
+ALL_LOCAL_FALLBACK_LINES = frozenset(
+    (
+        *LOCAL_FALLBACK_GREETING,
+        *LOCAL_FALLBACK_QUESTION,
+        *LOCAL_FALLBACK_GENERAL,
+        *LOCAL_FALLBACK_AGREEMENT,
+        *LOCAL_FALLBACK_DISAGREEMENT,
+        *LOCAL_FALLBACK_THANKS,
+        *LOCAL_FALLBACK_LAUGHTER,
+        *LOCAL_FALLBACK_CONFUSION,
+    )
+)
 GREETING_RE = re.compile(
     r"^(?:hi|hey|hello|yo|sup|greetings|good (?:morning|afternoon|evening)|what'?s up)\b",
     re.IGNORECASE,
@@ -200,6 +276,9 @@ class AIChat(commands.Cog):
         self._extract_counter: dict[tuple[int, int], int] = defaultdict(int)
         self._provider_down_until = 0.0
         self._provider_down_reason = ""
+        # Fallback lines are filtered out of model history so the semantic
+        # model never learns to imitate canned outage replies.
+        self._fallback_texts: set[str] = set()
         self._last_purge: dict[int, float] = {}
         self.tracker = BehaviorTracker()
         self._obs_buffer: dict[tuple[int, int, str, int], list[int]] = {}
@@ -923,33 +1002,94 @@ class AIChat(commands.Cog):
         )
         self._provider_down_reason = str(error)
 
+    def _fallback_category(self, text: str) -> str:
+        lowered = (text or "").strip().lower()
+        if GREETING_RE.match(lowered) and len(lowered) <= 40:
+            return "greeting"
+        if LAUGHTER_RE.match(lowered):
+            return "laughter"
+        if THANKS_RE.match(lowered):
+            return "thanks"
+        if CONFUSION_RE.match(lowered):
+            return "confusion"
+        if "?" in (text or "") or QUESTION_START_RE.match(lowered):
+            return "question"
+        if DISAGREEMENT_RE.match(lowered):
+            return "disagreement"
+        if AGREEMENT_RE.match(lowered):
+            return "agreement"
+        return "general"
+
+    def _fallback_topic(self, text: str) -> str:
+        """Pick one sanitized word from the member's message for the fog to echo."""
+        cleaned = re.sub(r"https?://\S+|www\.\S+", " ", text or "")
+        cleaned = re.sub(r"<@!?\d+>|@\w+", " ", cleaned)
+        words = re.findall(r"[a-z0-9']+", cleaned.lower())
+        candidates = [
+            word
+            for word in words
+            if len(word) >= 4
+            and word not in SAMPLE_STOPWORDS
+            and not SAMPLE_BLOCKLIST_RE.search(word)
+        ]
+        if not candidates:
+            return "this"
+        # Prefer the strangest-looking words, then pick randomly among them.
+        candidates = sorted(set(candidates), key=len, reverse=True)[:4]
+        return self._rng.choice(candidates)
+
+    def _fog_fallback(self, category: str, topic: str) -> str:
+        """Compose a fresh eccentric, vague line instead of a canned one."""
+        opener = self._rng.choice(FALLBACK_FOG_OPENERS).format(topic=topic)
+        middle = self._rng.choice(FALLBACK_FOG_MIDDLES)
+        closer = self._rng.choice(FALLBACK_FOG_CLOSERS.get(category, FALLBACK_FOG_CLOSERS["general"]))
+        return f"{opener} {middle} {closer}"
+
     def _local_fallback(self, history: list[dict[str, str]], user_content: str) -> str:
-        """Eccentric in-character reply used when the AI provider can't answer."""
+        """Eccentric, vague reply used when the AI provider can't answer."""
         text = (user_content or "").strip()
-        lowered = text.lower()
-        if GREETING_RE.match(lowered) and len(text) <= 40:
-            options = LOCAL_FALLBACK_GREETING
-        elif LAUGHTER_RE.match(lowered):
-            options = LOCAL_FALLBACK_LAUGHTER
-        elif THANKS_RE.match(lowered):
-            options = LOCAL_FALLBACK_THANKS
-        elif CONFUSION_RE.match(lowered):
-            options = LOCAL_FALLBACK_CONFUSION
-        elif "?" in text or QUESTION_START_RE.match(lowered):
-            options = LOCAL_FALLBACK_QUESTION
-        elif DISAGREEMENT_RE.match(lowered):
-            options = LOCAL_FALLBACK_DISAGREEMENT
-        elif AGREEMENT_RE.match(lowered):
-            options = LOCAL_FALLBACK_AGREEMENT
-        else:
-            options = LOCAL_FALLBACK_GENERAL
-        recent_assistant = [
+        category = self._fallback_category(text)
+        options = {
+            "greeting": LOCAL_FALLBACK_GREETING,
+            "question": LOCAL_FALLBACK_QUESTION,
+            "general": LOCAL_FALLBACK_GENERAL,
+            "agreement": LOCAL_FALLBACK_AGREEMENT,
+            "disagreement": LOCAL_FALLBACK_DISAGREEMENT,
+            "thanks": LOCAL_FALLBACK_THANKS,
+            "laughter": LOCAL_FALLBACK_LAUGHTER,
+            "confusion": LOCAL_FALLBACK_CONFUSION,
+        }[category]
+        topic = self._fallback_topic(text)
+        recent_assistant = {
             str(entry.get("content") or "").strip().lower()
             for entry in history
             if entry.get("role") == "assistant"
-        ][-4:]
-        choices = [line for line in options if line not in recent_assistant] or list(options)
-        return self._rng.choice(choices)
+        }
+        for _ in range(12):
+            if self._rng.random() < 0.75:
+                line = self._fog_fallback(category, topic)
+            else:
+                line = self._rng.choice(options)
+            if line.lower() not in recent_assistant:
+                break
+        else:
+            line = self._fog_fallback(category, topic)
+        self._fallback_texts.add(line.lower())
+        if len(self._fallback_texts) > 200:
+            self._fallback_texts.clear()
+        return line
+
+    def _prompt_history(self, history: list[dict[str, str]]) -> list[dict[str, str]]:
+        """Hide canned fallback turns from the model so it stops imitating them."""
+        return [
+            entry
+            for entry in history
+            if not (
+                entry.get("role") == "assistant"
+                and str(entry.get("content") or "").strip().lower()
+                in (self._fallback_texts | ALL_LOCAL_FALLBACK_LINES)
+            )
+        ]
 
     @staticmethod
     def _dialogue_names(rows: list[Any]) -> list[str]:
@@ -1261,10 +1401,12 @@ class AIChat(commands.Cog):
             (
                 "Your voice comes from a Genai Markov brain: chaotic, weird and unpredictable in "
                 "wording. Push that to maximum eccentricity: dreamlike, sideways, nearly "
-                "incomprehensible word-art. But first actually comprehend what the member said or "
-                "asked, and leave a faint recognizable thread back to it so they can vaguely tell "
-                "you answered them. Comprehension should survive the fog; clean direct answers "
-                "should not."
+                "incomprehensible word-art. Answer like a prophecy that only accidentally fits "
+                "the question. Never name the topic plainly; always include at least one strange "
+                "tangent, invented ritual or unrelated image. But first actually comprehend what "
+                "the member said or asked, and leave a faint recognizable thread back to it so "
+                "they can vaguely tell you answered them. Comprehension should survive the fog; "
+                "clean direct answers should not."
             ),
         ]
         if samples:
@@ -1280,9 +1422,10 @@ class AIChat(commands.Cog):
             )
         parts.extend(
             [
-                "- If they asked a question, answer the question itself, but obliquely, from a strange angle, like the answer arrived in a fever dream.",
+                "- If they asked a question, answer it obliquely, from a strange angle, like the answer arrived in a fever dream through three damp walls.",
                 "- If they made a statement, joke or complaint, respond to their actual point through the weirdness.",
-                "- Don't give a generic reaction or a clean, tidy answer when a twisted one will do.",
+                "- Do not explain, summarize, or offer a tidy answer; make the member squint slightly to see that you answered.",
+                "- Don't give a generic reaction or a clean, tidy answer when a crooked, half-lit one will do.",
                 "- Stay lowercase. Write one to four sentences with a recognizable ghost of an answer. Output only the reply.",
             ]
         )
@@ -1317,7 +1460,9 @@ class AIChat(commands.Cog):
         ]
         model = str(cfg.get("model") or "gpt-4o-mini")
         temperature = float(cfg.get("temperature") or 0.85)
-        budget = max(160, min(500, int(max_tokens or 220)))
+        # Reasoning-heavy providers can spend a small budget without emitting
+        # content, which used to surface as empty 200s and canned fallbacks.
+        budget = max(320, min(500, int(max_tokens or 220)))
         for attempt in range(2):
             try:
                 raw = await self.client.complete(
@@ -1327,7 +1472,9 @@ class AIChat(commands.Cog):
                     max_tokens=budget,
                 )
             except AIError as exc:
-                self._mark_provider_down(exc)
+                detail = str(exc).lower()
+                if "empty reply" not in detail:
+                    self._mark_provider_down(exc)
                 log.warning(
                     "Semantic GenAi reply failed in %s: %s; using local fallback voice",
                     getattr(channel, "id", "?"),
@@ -1335,11 +1482,26 @@ class AIChat(commands.Cog):
                 )
                 if self._provider_failure_is_outage(exc):
                     return None
+                if attempt == 0 and "empty reply" in detail:
+                    budget = 500
+                    request_messages = [
+                        {
+                            "role": "system",
+                            "content": (
+                                base_system
+                                + self._semantic_flavor_prompt(samples)
+                                + "\n\nThe previous attempt returned nothing. Answer now in one "
+                                "or two strange, complete lowercase sentences with no preamble."
+                            ),
+                        },
+                        *messages[1:],
+                    ]
                 continue
             candidate = self._clean(raw).replace("\n", " ").strip()
             if candidate and not self._needs_reply_retry(candidate, history):
                 return candidate
             if attempt == 0:
+                budget = 500
                 request_messages = [
                     *request_messages,
                     {"role": "assistant", "content": candidate or "(empty)"},
@@ -1615,7 +1777,7 @@ class AIChat(commands.Cog):
                     learned_phrases=learned_phrases,
                 ),
             },
-            *history,
+            *self._prompt_history(history),
         ]
         model = str(cfg.get("model") or "gpt-4o-mini")
         temperature = float(cfg.get("temperature") or 0.85)
@@ -2011,7 +2173,7 @@ class AIChat(commands.Cog):
                     style=style,
                 ),
             },
-            *history,
+            *self._prompt_history(history),
         ]
         model = str(cfg.get("model") or "gpt-4o-mini")
         temperature = float(cfg.get("temperature") or 0.85)

@@ -192,19 +192,23 @@ generated line from the learned corpus instead.
   enabled, so preferences, hobbies and running jokes are remembered between
   conversations.
 - **Nearly incomprehensible, still vaguely there:** the persona is a
-  dream-logical swamp oracle. Replies arrive sideways through bizarre
-  metaphors, invented proverbs, weird cosmology and sudden swerves that still
-  leave a faint glowing thread back to what the member actually said.
-  Spelling, grammar, punctuation, complete clauses, lowercase and the
-  serious-tone drop-the-fog rule all still hold.
+  dream-logical swamp oracle. Replies arrive like a prophecy that only
+  accidentally fits: they never name the topic plainly, always swerve into an
+  invented ritual or unrelated image, and still leave a faint glowing thread
+  back to what the member actually said. Spelling, grammar, punctuation,
+  complete clauses, lowercase and the serious-tone drop-the-fog rule still hold.
 - **Runs without credits:** if the AI provider is out of credits, rate-limited,
   rejecting the key or unreachable, THE FLUSSINATOR keeps answering direct
-  mentions, replies and `/ask` in lowercase with a varied, eccentric local
-  fallback voice that reacts to greetings, questions, agreement, disagreement,
-  thanks and jokes instead of spouting random Markov text or canned one-liners.
-  It cools down before retrying the provider so a dead account doesn't slow
-  every reply. Ambient chat and learned auto-generation still use the GenAi
-  generator service (then local Markov) and are unaffected by provider credits.
+  mentions, replies and `/ask` in lowercase with procedurally assembled,
+  eccentric, vague local replies. Each line mixes a random fog opener, an
+  invented middle image and a category-specific closer around a sanitized word
+  from the member's message, so outages don't repeat canned one-liners.
+  Fallback turns are also hidden from model history so the AI never learns to
+  imitate outages. The provider gets a larger token budget and one empty-reply
+  retry before falling back, so transient empty 200s recover on their own. It
+  cools down before retrying outage errors so a dead account doesn't slow every
+  reply. Ambient chat and learned auto-generation still use the GenAi generator
+  service (then local Markov) and are unaffected by provider credits.
   If Discord itself fails to connect at startup (for example while the network
   is still waking up), the runtime keeps retrying automatically until it
   reconnects, and the scheduled task re-checks the runner every five minutes.
