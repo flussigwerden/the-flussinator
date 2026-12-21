@@ -682,13 +682,13 @@ export const MODULES = {
           },
           { key: "cooldown_seconds", label: "/ask cooldown", desc: "Minimum seconds between /ask commands from the same member. Direct replies and mentions always answer.", type: "number", min: 0, max: 120, suffix: "sec", half: true },
           { key: "ambient_share_percent", label: "Auto-chat participation", desc: "Rough share of a busy channel's messages it joins. Real activity, quiet hours and hard caps keep it from spamming.", type: "number", min: 2, max: 20, suffix: "%", half: true },
-          toggle("typing_indicator", "Show typing indicator", "Let the channel see that THE FLUSSINATOR is thinking while the model answers."),
+          toggle("typing_indicator", "Show typing indicator", "Let the channel see that THE FLUSSINATOR is thinking while it composes a reply."),
         ],
       },
       {
         id: "persona",
         title: "Personality",
-        desc: "The permanent eccentric character brief and any extra notes from the owner. Edits save to the workspace and shape model-written replies, comprehension and GenAi flavor. Direct replies also learn sanitized voice examples from opted-in real chat.",
+        desc: "The permanent eccentric character brief and any extra notes from the owner. Edits save to the workspace and shape optional AI polish and memory extraction. Live replies come from the GenAi generator service and the channel's learned corpus.",
         fields: [
           { key: "creator_name", label: "Creator name", desc: "Used in the system prompt as the person who built THE FLUSSINATOR.", type: "text", maxlength: 80, half: true, placeholder: "Alex" },
           { key: "model", label: "Model", desc: "Any chat-completions model your provider exposes.", type: "text", maxlength: 80, half: true, placeholder: "gpt-4o-mini" },
@@ -768,7 +768,7 @@ export const MODULES = {
           {
             key: "auto_generate_backend",
             label: "Generator",
-            desc: "The self-hosted GenAi generator service supplies the default voice and learned messages. Direct questions, mentions and /ask are comprehended by your configured model with random GenAi lines as flavor; ambient chat and learned posts stay pure GenAi randomness. Falls back to Markov on failure.",
+            desc: "The self-hosted GenAi generator service supplies the default voice and learned messages. Direct mentions, replies, /ask, ambient chat and learned posts all come from the GenAi service and the channel's learned corpus. Falls back to local Markov when the service is unreachable. Child-safety filtering blocks any child or minor-related output.",
             type: "select",
             half: true,
             options: [

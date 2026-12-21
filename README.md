@@ -118,10 +118,11 @@ other setting; tone cues and relevant memory notes are layered on at reply time.
 It can use any OpenAI-compatible chat-completions endpoint, or the self-hosted
 [GenAi markov generator service](https://gitlab.com/genai-bot/generator-service).
 The GenAi generator service is the default voice and learned-generation brain:
-direct questions, mentions, replies and `/ask` are comprehended by the configured
-model and seasoned with random GenAi flavor drawn from the channel's learned
-corpus, while ambient chat and auto-generated posts stay pure GenAi randomness.
-Configure the provider in `.env` as the comprehension layer:
+direct questions, mentions, replies, `/ask`, ambient chat and auto-generated
+posts all come from the GenAi generator service and the channel's opted-in
+learned corpus. The optional AI provider is only used for background memory
+extraction and optional generation polish when the generator service is off.
+Configure the optional provider in `.env`:
 
 ```env
 AI_API_KEY=your-provider-key
@@ -131,7 +132,7 @@ AI_API_KEY=your-provider-key
 
 # Default: local GenAi generator service supplies the voice and learned output.
 # GENAI_GENERATOR_URL=http://127.0.0.1:3000
-# Set GENAI_GENERATOR_URL=off to use the external AI provider instead.
+# Set GENAI_GENERATOR_URL=off to disable the service and use the local fallback voice.
 ```
 
 The local GenAi generator service defaults to `http://127.0.0.1:3000`, and
@@ -140,23 +141,22 @@ The local GenAi generator service defaults to `http://127.0.0.1:3000`, and
 Before each request THE FLUSSINATOR mirrors the channel's opted-in,
 retention-limited learned corpus into
 `data/generator_keeper/{channel_id}.txt`; the service builds its markov model
-from those messages and returns JSON strings. Direct replies blend that GenAi
-randomness (a random mood plus fresh Markov lines from the service) with actual
-comprehension of the member's message so questions get answered instead of
-getting gibberish. For ambient chat and learned auto-generation it prefers
-complete, non-degenerate lines from each batch, retries once, and falls back to
-the built-in local Markov voice before using a short in-character reply. Set
-`GENAI_GENERATOR_URL=off` to disable the service and use the external AI
-provider only.
+from those messages and returns JSON strings. For direct mentions, replies,
+`/ask`, ambient chat and learned auto-generation it prefers complete,
+non-degenerate lines from each batch, retries once, and falls back to the local
+eccentric voice before ever going silent. Set `GENAI_GENERATOR_URL=off` to
+disable the service and use the local fallback voice.
 
 The **Personality** section of AI Chat in the workspace stays editable at all
 times: `system_prompt` and `extra_instructions` are saved to `data/config.json`
-and apply to model-written direct replies, comprehension and any AI polish.
+and apply to optional AI polish and generation helpers. Live replies and
+ambient chat come from the GenAi generator service and the channel's learned
+corpus.
 
-Then pick a model in the dashboard (for example `gpt-4o-mini` or
-`openai/gpt-4o-mini`) and **Test reply**. The bot must be connected to Discord
-for live replies. With the generator service enabled, **Test reply** posts a
-generated line from the learned corpus instead.
+Use **Test reply** in the dashboard to confirm live posting. The bot must be
+connected to Discord for live replies. With the generator service enabled,
+**Test reply** and live replies post generated lines from the learned corpus;
+the model field is only needed for optional AI polish or memory extraction.
 
 - **Short-term context** is kept in RAM per channel and disappears on restart.
 - **Long-term memory** stores only durable notes (preferences, hobbies, running
@@ -179,52 +179,44 @@ generated line from the learned corpus instead.
   mentions are never dropped by the `/ask` cooldown; if someone keeps talking to
   the bot, it keeps answering. `/ask` works as a direct slash/prefix command.
 - **No dead-end replies:** one-word or stray replies (like `at` or `i`) are
-  detected and retried once with a corrective instruction. If the model still
-  produces nothing usable, the bot asks a short clarifying question instead of
-  going silent. The model is also instructed to keep the conversation going and
-  ask for clarification when a message is confusing.
-- **Learns the room's real voice:** direct replies pass the semantic model
-  sanitized examples of real opted-in messages from the same channel plus
-  recurring phrases from that chat, so it picks up the server's rhythm,
-  vocabulary, humor and attitude without copying lines verbatim. Toxic lines,
-  mentions and links are filtered out before anything reaches the prompt.
-  Durable memory extraction now also runs while the GenAi generator service is
-  enabled, so preferences, hobbies and running jokes are remembered between
-  conversations.
-- **Nearly incomprehensible, still vaguely there:** the persona is a
-  dream-logical swamp oracle. Replies arrive like a prophecy that only
-  accidentally fits: they never name the topic plainly, always swerve into an
-  invented ritual or unrelated image, and still leave a faint glowing thread
-  back to what the member actually said. Reply size varies with the message:
-  greetings, one-liners, yes-or-no answers and jokes get one or two short
-  sentences; real questions, explanations and anything that needs unpacking
-  get three to five developed sentences. Spelling, grammar, punctuation,
-  complete clauses, lowercase and the serious-tone drop-the-fog rule still hold.
-- **Runs without credits:** if the AI provider is out of credits, rate-limited,
-  rejecting the key or unreachable, THE FLUSSINATOR keeps answering direct
+  detected and the GenAi generator is retried. If the batches still produce
+  nothing usable, the local Markov voice and procedural fallback produce a
+  complete sentence instead of going silent.
+- **Learns the room's real voice:** the GenAi generator service builds its
+  voice directly from sanitized opted-in messages in that channel's
+  retention-limited corpus; toxic lines, mentions and links are filtered out.
+  Durable memory extraction still runs in the background when the optional AI
+  provider is configured, so preferences, hobbies and running jokes can be
+  remembered between conversations.
+- **Nearly incomprehensible, still vaguely there:** the editable persona is a
+  dream-logical swamp oracle, and local outage replies arrive like a prophecy
+  that only accidentally fits: they never name the topic plainly, always swerve
+  into an invented ritual or unrelated image, and still leave a faint glowing
+  thread back to what the member actually said. Live GenAi replies inherit the
+  room's own odd rhythm. Replies are normalized to lowercase with terminal
+  punctuation, and local fallback size varies from short quips for one-liners to
+  developed paragraph fragments for real questions.
+- **Runs without credits:** if the GenAi generator service is unreachable,
+  returns unusable text or is disabled, THE FLUSSINATOR keeps answering direct
   mentions, replies and `/ask` in lowercase with fresh, eccentric, vague local
   replies. Each line is assembled from a shuffled opener, a local GenAi/Markov
   omen mined from the channel's opted-in corpus (when available), an invented
   middle image and a category-specific closer built around a sanitized word
   from the member's message. Short comments get only the opener and closer;
   real questions also get the Markov omen and middle image. Recently used
-  lines and fragments are remembered so outages don't repeat canned one-liners. Fallback turns are also hidden
-  from model history so the AI never learns to imitate outages. The provider
-  gets a larger token budget and one empty-reply retry before falling back, so
-  transient empty 200s recover on their own. It cools down before retrying
-  outage errors so a dead account doesn't slow every reply. Ambient chat and
-  learned auto-generation still use the GenAi generator service (then local
-  Markov) and are unaffected by provider credits.
+  lines and fragments are remembered so outages don't repeat canned
+  one-liners. Ambient chat and learned auto-generation also try the GenAi
+  generator service first, then local Markov, so provider credits and outages
+  never silence the bot. The optional AI provider is only needed for memory
+  extraction and optional polish.
   If Discord itself fails to connect at startup (for example while the network
   is still waking up), the runtime keeps retrying automatically until it
   reconnects, and the scheduled task re-checks the runner every five minutes.
 - **Reply awareness:** replying directly to one of THE FLUSSINATOR's messages
-  counts as direct conversation — no mention needed. The bot resolves the quoted
-  message (falling back to its recent sent-message cache if Discord's cache is
-  cold), passes it to the model as thread context, and answers as the next turn
-  in the member's tone and length. Direct replies are comprehended and answer
-  the actual question or point while still borrowing random GenAi phrasing;
-  ambient chat stays pure GenAi randomness.
+  counts as direct conversation — no mention needed. The bot resolves the
+  quoted message (falling back to its recent sent-message cache if Discord's
+  cache is cold) and answers with the GenAi generator service; ambient chat
+  also uses pure GenAi randomness.
 - **Channel locks:** members with **Manage Channels** can mute AI chat in a
   channel with `!ai lock #channel` (or `/ai lock`). Locks are stored in SQLite,
   survive restarts, and override mentions, `/ask` and auto-chat there. Unlock
@@ -232,15 +224,17 @@ generated line from the learned corpus instead.
 - **Safety:** the built-in ground rules always come last in the system prompt
   and override conflicting persona text — no slurs or targeted harassment, no
   piling on someone in distress, no storing whole transcripts or sensitive data.
+  A hard child-safety filter also rejects any generated or learned reply, omen,
+  ambient message, auto-post or test reply that mentions children, minors or
+  related terms, then retries, then falls back to a safe local line.
 
 #### GenAI-inspired learned reading and auto-generation
 
 Non-image generation features inspired by GenAI's public feature list. Ambient
-chat and `/generate` use the self-hosted GenAi generator service when configured
-(`core/generator_service.py`); direct replies use the configured model for
-comprehension with random GenAi lines layered in as flavor. The built-in Markov
-chain (`core/markov.py`) is the local fallback and works with no external
-process:
+chat, direct replies, mentions, `/ask` and `/generate` use the self-hosted GenAi
+generator service when configured (`core/generator_service.py`). The built-in
+Markov chain (`core/markov.py`) is the local fallback and works with no
+external process:
 
 - **Opt-in reading only:** `read_messages` is off by default, and only channels in
   `read_channels` are ever stored. Channel locks, `/ignore-me` opt-outs, filter
@@ -255,9 +249,10 @@ process:
   channel; with randomization on it picks a fresh threshold of 5 to
   `auto_generate_interval` messages (default 5–25) before a learned line may be
   posted, or a fixed `auto_generate_interval` when randomization is off. A
-  45-second minimum gap prevents spam. The generator can be `markov` (fully
-  local), `ai` (model writes from real samples) or `hybrid` (Markov draft + AI polish,
-  falling back to Markov on any failure).
+  45-second minimum gap prevents spam. When the GenAi generator service is
+  disabled, the generator backend can be `markov` (fully local), `ai` (model
+  writes from real samples) or `hybrid` (Markov draft + AI polish, falling back
+  to Markov on any failure).
 - **Member controls:** `/ignore-me` opts a member out and immediately deletes their
   learned lines; `/unignore-me` reverses it. `/generate wipe` deletes by channel or
   text pattern, `/generate delete` removes one message by ID, and the dashboard

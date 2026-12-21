@@ -12,7 +12,7 @@ import logging
 import random
 import re
 import time
-from collections import Counter, defaultdict, deque
+from collections import defaultdict, deque
 from typing import Any
 
 import discord
@@ -25,9 +25,7 @@ from core.ai import (
     AIClient,
     EXTRACTION_PROMPT,
     build_system_prompt,
-    detect_tone,
     parse_memories,
-    provider_config,
 )
 from core.behavior import BehaviorTracker, ChatDecision, Observation, reply_token_budget
 from core.generator_service import (
@@ -62,73 +60,10 @@ GENERATION_MIN_GAP_SECONDS = 45.0
 GENERATION_MIN_THRESHOLD = 5
 GENERATION_MIN_CORPUS = 3
 DIALOGUE_MAX_LINES = 8
-CLARIFY_FALLBACK = "wait, my thoughts just fell down a staircase made of punctuation. can you clarify what you meant?"
-# When the AI provider is out of credits, rate limited or unreachable, the bot
-# switches to its local fallback voice instead of going silent.
+# When the GenAi generator service is unavailable, the bot falls back to its
+# local eccentric voice instead of going silent.
 PROVIDER_RETRY_SECONDS = 30.0
 PROVIDER_COOLDOWN_SECONDS = 300.0
-LOCAL_FALLBACK_GREETING = (
-    "oh, a visitor. the moon in my teacup predicted footsteps, though it also predicted a tax audit. what brings you to the static?",
-    "greetings, wandering human. i was just arguing with a lamp about the concept of tuesday. what is happening in your corner of the fog?",
-    "hey there. my brain is currently a haunted aquarium full of very confident fish, and they want to know what you need.",
-    "yo. the imaginary weather report said you might show up, and it was only slightly wrong about the hail. speak your piece.",
-    "hello. i have emerged from the digital swamp wearing a hat made of old passwords. what are we getting into?",
-    "hey. my imaginary tea has gone lukewarm and started giving prophecies again, so please give me something better to focus on.",
-)
-LOCAL_FALLBACK_QUESTION = (
-    "the answer is hiding behind a filing cabinet in a dream i had about a stapler, and it tastes vaguely like a yes. give me more shape and i will pin it down.",
-    "my crystal ball is in the repair shop, but the ghost in the receipt printer says the question is real. toss me one more clue before the prophecy turns into soup.",
-    "my brain just pulled up a chair and put on three pairs of reading glasses. spell it out a bit more and i will aim the fog in the right direction.",
-    "i could pretend to know, but lying is for politicians and bad search engines. what exactly do you mean? the moths need clearer instructions.",
-    "hold on, i need a little more to work with before i start dramatically speculating in the wrong direction. the haunted vending machine is already taking bets.",
-    "i have three theories, one of which involves a haunted vending machine and all of which are wearing fake mustaches. narrow it down for me so i pick the right one.",
-    "that deserves an actual answer instead of a fortune cookie, so give me a bit more detail and i will translate it from swamp to human.",
-    "my internal oracle is currently buffering and the little loading wheel has started chanting. ask me again with a tiny bit more detail and i will behave like i know things.",
-)
-LOCAL_FALLBACK_GENERAL = (
-    "i have absorbed your sentence into the jelly vault and it tastes faintly of a good point. keep going, the haunted receipts are sorting themselves.",
-    "noted and filed under extremely suspicious. tell me more before the little men in my walls start drawing diagrams.",
-    "that landed in my skull like a warm brick. i am now formulating an opinion with far too much confidence, so give the gears a second.",
-    "interesting. i was not expecting that sentence today, and the imaginary crow on my shoulder just nodded like it understood. continue.",
-    "okay, i am invested now. you cannot just drop that and not tell me where it goes; the soup thickens.",
-    "my thoughts are doing a little tap dance about this, which is concerning because they have no legs. what happened next?",
-    "fair. i am choosing to side with you for now, mostly because your argument has good chaotic energy and the frogs in my pocket agree.",
-    "i see your point, and i am raising you one deeply strange observation from the bottom of the fog. keep talking.",
-    "this conversation just got a lot less boring, and my imaginary lawyer is furious about it. continue.",
-    "understood. i have no idea what to do with that information yet, but the weird little archive in my chest just made a slot for it.",
-)
-LOCAL_FALLBACK_AGREEMENT = (
-    "yes, the chorus of imaginary frogs agrees with you, and they are rarely wrong about vibes. we are aligned in the soup.",
-    "agreed. i would shake your hand if i had hands instead of a pile of opinions and a distant memory of a skeleton.",
-    "we are on the same strange wavelength, and honestly that is a little terrifying in the best way. the moon in my pocket is thrilled.",
-    "yes, exactly, and i am choosing not to examine why we agree so easily. the haunted yes-counter just ticked over.",
-    "correct. i would give you a gold star, but i lost my imaginary sticker sheet in the void and the void is still chewing on it.",
-)
-LOCAL_FALLBACK_DISAGREEMENT = (
-    "your no landed like a brick in a bathtub, and now the bathtub has opinions. i respect the splinter of certainty in you, but explain.",
-    "bold of you to disagree with an entity made entirely of vibes and half a haunted sandwich. explain yourself to the chorus.",
-    "okay, i will pretend to consider your objection while i sharpen my counterargument into a small, very polite sword.",
-    "that is a hard no with a side of attitude. fine, make your case before the imaginary jury of frogs gets distracted by a shiny lamp.",
-    "i see how it is. you bring a simple no, and i am expected to survive the emotional damage with only a filing cabinet of strange feelings.",
-    "noted. i am wounded in at least three imaginary places, and i will be drafting a strongly worded letter to a lamp about it later.",
-)
-LOCAL_FALLBACK_THANKS = (
-    "you are welcome, and the small ghost in the filing cabinet says you may keep the compliment. it was going stale in there anyway.",
-    "no problem. i accept payment in weird questions, dramatic stories, and the occasional shiny bottle cap.",
-    "of course. i am basically a helpful cryptid with a keyboard, and the swamp grants you one free pass.",
-    "anytime. remember me fondly when the fog finally learns to use a telephone and takes over the conversation.",
-)
-LOCAL_FALLBACK_LAUGHTER = (
-    "your laughter fed the little engine in my ribs, or whatever the digital equivalent is. i will be here all week, broadcasting from a haunted toaster.",
-    "laughing at me is allowed, though the imaginary audience keeps throwing tomatoes made of sparks and old memory. tell me the joke next time.",
-    "i accept your laughter as a form of currency, but the exchange rate is terrible and the bank is a swamp. still, the frogs are pleased.",
-    "wow, my comedy career is taking off. i will remember this when i am orbiting the earth in a shopping cart full of static.",
-)
-LOCAL_FALLBACK_CONFUSION = (
-    "fair. my sentence went through a haunted carwash and came out wearing a fake mustache. which part should i undo first?",
-    "i think my words took a detour through a weird alley and got adopted by a stray metaphor. tell me what you heard and i will untangle it.",
-    "good catch. my brain skipped a step, landed in a bush, and started a small club there. what part should i drag back into the light?",
-)
 # Procedural fog fragments. These are assembled at random so repeated
 # provider outages never produce the same canned line twice in a row.
 FALLBACK_FOG_OPENERS = (
@@ -251,18 +186,6 @@ FALLBACK_FOG_CLOSERS = {
         "give me the part that smells most like a question and i will start there.",
     ),
 }
-ALL_LOCAL_FALLBACK_LINES = frozenset(
-    (
-        *LOCAL_FALLBACK_GREETING,
-        *LOCAL_FALLBACK_QUESTION,
-        *LOCAL_FALLBACK_GENERAL,
-        *LOCAL_FALLBACK_AGREEMENT,
-        *LOCAL_FALLBACK_DISAGREEMENT,
-        *LOCAL_FALLBACK_THANKS,
-        *LOCAL_FALLBACK_LAUGHTER,
-        *LOCAL_FALLBACK_CONFUSION,
-    )
-)
 GREETING_RE = re.compile(
     r"^(?:hi|hey|hello|yo|sup|greetings|good (?:morning|afternoon|evening)|what'?s up)\b",
     re.IGNORECASE,
@@ -300,6 +223,22 @@ SAMPLE_BLOCKLIST_RE = re.compile(
     r"rape[ds]?|raping|molest\w*|tranny|trannies|spic|chink|kike|coons?)\b",
     re.IGNORECASE,
 )
+# Hard child-safety filter. Nothing generated or posted by THE FLUSSINATOR may
+# mention children, minors or related terms at all - not even in metaphors,
+# jokes, invented examples or learned Markov output.
+CHILD_SAFETY_RE = re.compile(
+    r"\b(?:child(?:ren|s|hood|ish|like)?|kid|kids|kiddo|kiddos|"
+    r"toddler|toddlers|infant|infants|baby|babies|newborn|newborns|"
+    r"fetus|fetuses|minor|minors|underage|under-aged|preteen|preteens|"
+    r"tween|tweens|teen|teens|teenage|teenager|teenagers|"
+    r"schoolkid|schoolkids|schoolboy|schoolboys|schoolgirl|schoolgirls|"
+    r"boy|boys|girl|girls|son|sons|daughter|daughters|"
+    r"loli|lolis|shota|shotacon|pedo|pedos|pedophile|pedophiles|pedophilia|"
+    r"ageplay|age-play|jailbait|csam|csa)\b",
+    re.IGNORECASE,
+)
+# Used only if every other candidate unexpectedly trips the child-safety filter.
+SAFE_LAST_RESORT = "the fog folds that shape away and hands you a blank, damp card."
 SAMPLE_STOPWORDS = {
     "about", "after", "again", "also", "and", "any", "are", "because", "been", "before",
     "being", "but", "can", "could", "did", "didnt", "does", "doing", "dont", "down",
@@ -310,22 +249,6 @@ SAMPLE_STOPWORDS = {
     "too", "under", "very", "want", "was", "well", "were", "what", "when", "where",
     "which", "while", "who", "why", "will", "with", "would", "you", "your", "youre",
 }
-GENAI_FLAVOR_MOODS = (
-    "sleep-deprived oracle translating prophecy from a language spoken only by moths",
-    "feral museum curator who believes the artifacts whisper stock tips",
-    "unhinged radio host broadcasting from inside a haunted vending machine",
-    "medieval jester who has seen the end of the internet and refuses to elaborate",
-    "goblin archivist explaining everything through a private theory of soup",
-    "dream-logic poet who keeps getting distracted by imaginary weather",
-    "chaotic scientist whose metaphors have their own metaphors",
-    "cryptic swamp philosopher who takes every bit far too seriously",
-    "glitched prophet narrating the room from a dimension made of static",
-)
-GENAI_FLAVOR_SAMPLE_LIMIT = 7
-REAL_CHAT_SAMPLE_LIMIT = 6
-REAL_CHAT_PROMPT_CHAR_CAP = 1800
-
-
 class AIChat(commands.Cog):
     """Conversational AI with adaptive pacing, a fixed persona and member-controlled memory."""
 
@@ -342,9 +265,8 @@ class AIChat(commands.Cog):
         self._extract_counter: dict[tuple[int, int], int] = defaultdict(int)
         self._provider_down_until = 0.0
         self._provider_down_reason = ""
-        # Fallback lines are filtered out of model history so the semantic
-        # model never learns to imitate canned outage replies. Recent lines
-        # and fragments are tracked so repeated outages still feel original.
+        # Local fallback lines are kept out of prompt-style history and recent
+        # lines/fragments are tracked so repeated outages still feel original.
         self._fallback_texts: set[str] = set()
         self._fallback_recent_lines: deque[str] = deque(maxlen=400)
         self._fallback_recent_parts: dict[str, deque[str]] = defaultdict(lambda: deque(maxlen=10))
@@ -624,6 +546,7 @@ class AIChat(commands.Cog):
             "Write one new short message that a regular in this channel might send. "
             "Match the vocabulary, rhythm, humor and length of these real learned examples. "
             "Do not invent facts, links, quotes or usernames. No mentions, no links. "
+            "Never mention children, minors or related terms. "
             "Mostly lowercase, one or two sentences, output only the message.\n"
             f"Learned examples:\n{sample_block}"
         )
@@ -643,7 +566,7 @@ class AIChat(commands.Cog):
             max_tokens=int(cfg.get("max_tokens") or 220),
         )
         cleaned = self._clean(raw).replace("\n", " ").strip()
-        if not cleaned or self._is_skip(cleaned):
+        if not cleaned or self._is_skip(cleaned) or not self._is_child_safe(cleaned):
             raise GenerationError("The model did not return a usable message.")
         return cleaned
 
@@ -661,6 +584,9 @@ class AIChat(commands.Cog):
         texts = [str(row["content"]) for row in rows if str(row["content"] or "").strip()]
         if not texts:
             raise GenerationError("Not enough learned messages yet.")
+        safe_texts = [text for text in texts if self._is_child_safe(text)]
+        if not safe_texts:
+            raise GenerationError("Not enough learned messages yet.")
         raw: str | None = None
         if self.generator.configured:
             try:
@@ -671,7 +597,7 @@ class AIChat(commands.Cog):
                     mode=mode,
                     lines=lines,
                     rows=rows,
-                    texts=texts,
+                    texts=safe_texts,
                 )
             except GeneratorServiceError as exc:
                 log.info(
@@ -685,13 +611,13 @@ class AIChat(commands.Cog):
                 grouped: dict[str, list[str]] = defaultdict(list)
                 for row in rows:
                     content = str(row["content"] or "").strip()
-                    if content:
+                    if content and self._is_child_safe(content):
                         grouped[str(row["author_name"] or "member")].append(content)
                 raw = generate_dialogue(grouped, rng, lines=max(2, min(DIALOGUE_MAX_LINES, lines)))
             elif mode == "butthurts":
-                raw = generate_butthurts(texts, rng)
+                raw = generate_butthurts(safe_texts, rng)
             else:
-                draft = generate_message(texts, rng)
+                draft = generate_message(safe_texts, rng)
                 backend = str(cfg.get("auto_generate_backend") or "markov")
                 raw = draft
                 if (
@@ -702,7 +628,7 @@ class AIChat(commands.Cog):
                 ):
                     try:
                         raw = await self._ai_refine_generation(
-                            guild, cfg, texts, draft=draft if backend == "hybrid" else None
+                            guild, cfg, safe_texts, draft=draft if backend == "hybrid" else None
                         )
                     except (AIError, GenerationError) as exc:
                         if isinstance(exc, AIError):
@@ -714,7 +640,7 @@ class AIChat(commands.Cog):
             strip_mentions=bool(cfg.get("strip_mentions", True)),
             strip_links=bool(cfg.get("strip_links", True)),
         )
-        if not cleaned:
+        if not cleaned or not self._is_child_safe(cleaned):
             raise GenerationError("Generated message was empty after filtering.")
         return cleaned[:MAX_REPLY]
 
@@ -988,14 +914,23 @@ class AIChat(commands.Cog):
         cleaned = (text or "").strip()
         cleaned = HISTORY_PREFIX_RE.sub("", cleaned)
         cleaned = cleaned.strip().strip('"').strip("“”")
-        # The persona is lowercase-only. Enforce it even when the model forgets.
+        # The persona is lowercase-only. Enforce it even when the generator
+        # or local Markov fallback forgets, and finish declarative lines with
+        # terminal punctuation.
         cleaned = cleaned.lower()
+        if cleaned and cleaned[-1] not in ".!?":
+            cleaned += "."
         cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
         return cleaned[:MAX_REPLY]
 
     @staticmethod
     def _is_skip(text: str) -> bool:
         return bool(SKIP_RE.fullmatch((text or "").strip()))
+
+    @staticmethod
+    def _is_child_safe(text: str) -> bool:
+        """True only when text mentions no child/minor-related terms at all."""
+        return not CHILD_SAFETY_RE.search(text or "")
 
     @classmethod
     def _needs_reply_retry(cls, text: str, history: list[dict[str, str]]) -> bool:
@@ -1034,16 +969,6 @@ class AIChat(commands.Cog):
     def _history_for(self, channel_id: int, cfg: dict[str, Any]) -> list[dict[str, str]]:
         history = self._history.setdefault(int(channel_id), [])
         return self._trim_history(history, cfg)
-
-    async def _memories_for(
-        self, guild: discord.Guild, user_id: int, cfg: dict[str, Any]
-    ) -> list[dict[str, str]]:
-        if not cfg.get("memory_enabled"):
-            return []
-        if await self.bot.db.is_ai_opted_out(guild.id, user_id):  # type: ignore[attr-defined]
-            return []
-        rows = await self.bot.db.list_ai_memory(guild.id, user_id, limit=12)  # type: ignore[attr-defined]
-        return [{"kind": row["kind"], "text": row["content"]} for row in rows]
 
     def _provider_ready(self) -> bool:
         return time.monotonic() >= self._provider_down_until
@@ -1087,13 +1012,6 @@ class AIChat(commands.Cog):
             return True
         return False
 
-    def _length_budget(self, wanted: int, cfg: dict[str, Any], text: str) -> int:
-        cap = max(220, min(500, int(cfg.get("max_tokens") or 220)))
-        wanted = max(60, int(wanted or 220))
-        if self._wants_elaboration(text):
-            return min(cap, max(wanted, 420))
-        return min(cap, max(220, min(wanted, 260)))
-
     def _fallback_category(self, text: str) -> str:
         lowered = (text or "").strip().lower()
         if GREETING_RE.match(lowered) and len(lowered) <= 40:
@@ -1123,6 +1041,7 @@ class AIChat(commands.Cog):
             if len(word) >= 4
             and word not in SAMPLE_STOPWORDS
             and not SAMPLE_BLOCKLIST_RE.search(word)
+            and self._is_child_safe(word)
         ]
         if not candidates:
             return "this"
@@ -1194,7 +1113,12 @@ class AIChat(commands.Cog):
                 raw, strip_mentions=strip_mentions, strip_links=strip_links
             )
             cleaned = self._clean(" ".join(cleaned.split()).strip())
-            if not cleaned or cleaned in recent or SAMPLE_BLOCKLIST_RE.search(cleaned):
+            if (
+                not cleaned
+                or cleaned in recent
+                or SAMPLE_BLOCKLIST_RE.search(cleaned)
+                or not self._is_child_safe(cleaned)
+            ):
                 continue
             if self._needs_reply_retry(cleaned, []):
                 continue
@@ -1225,8 +1149,12 @@ class AIChat(commands.Cog):
         candidate = ""
         for _ in range(30):
             candidate = self._fog_fallback(category, topic, omen=omen, short=short)
+            if not self._is_child_safe(candidate):
+                continue
             if candidate.lower() not in recent_lines:
                 break
+        if not self._is_child_safe(candidate):
+            candidate = SAFE_LAST_RESORT
         self._fallback_recent_lines.append(candidate.lower())
         self._fallback_texts.add(candidate.lower())
         if len(self._fallback_texts) > 600:
@@ -1247,18 +1175,6 @@ class AIChat(commands.Cog):
             history, user_content, omen=omen, short=not elaborate
         )
 
-    def _prompt_history(self, history: list[dict[str, str]]) -> list[dict[str, str]]:
-        """Hide canned fallback turns from the model so it stops imitating them."""
-        return [
-            entry
-            for entry in history
-            if not (
-                entry.get("role") == "assistant"
-                and str(entry.get("content") or "").strip().lower()
-                in (self._fallback_texts | ALL_LOCAL_FALLBACK_LINES)
-            )
-        ]
-
     @staticmethod
     def _dialogue_names(rows: list[Any]) -> list[str]:
         counts: dict[str, int] = defaultdict(int)
@@ -1274,7 +1190,7 @@ class AIChat(commands.Cog):
             counts.items(), key=lambda item: item[1], reverse=True
         ):
             cleaned = re.sub(r"[@`*_~|<>#:\[\]()]", "", raw_name).strip()[:32]
-            if cleaned and cleaned not in names:
+            if cleaned and cleaned not in names and not CHILD_SAFETY_RE.search(cleaned):
                 names.append(cleaned)
             if len(names) == 2:
                 break
@@ -1304,9 +1220,11 @@ class AIChat(commands.Cog):
             texts = [str(row["content"]) for row in rows if str(row["content"] or "").strip()]
         if not texts:
             raise GeneratorServiceError("No learned messages for this channel yet.")
-        samples = texts
+        samples = [text for text in texts if self._is_child_safe(text)]
+        if not samples:
+            raise GeneratorServiceError("No learned messages for this channel yet.")
         if mode == "butthurts":
-            complaints = [text for text in texts if COMPLAINT_RE.search(text)]
+            complaints = [text for text in samples if COMPLAINT_RE.search(text)]
             if len(complaints) >= 2:
                 samples = complaints
         try:
@@ -1339,7 +1257,7 @@ class AIChat(commands.Cog):
                     raw, strip_mentions=strip_mentions, strip_links=filter_links
                 )
                 cleaned = " ".join(cleaned.split()).strip()
-                if not cleaned:
+                if not cleaned or not self._is_child_safe(cleaned):
                     continue
                 line = f"{names[index % len(names)]}: {cleaned}"
                 if total_chars + len(line) > 900:
@@ -1363,7 +1281,7 @@ class AIChat(commands.Cog):
                 raw, strip_mentions=strip_mentions, strip_links=filter_links
             )
             cleaned = " ".join(cleaned.split()).strip()
-            if cleaned:
+            if cleaned and self._is_child_safe(cleaned):
                 cleaned_lines.append(cleaned)
         if not cleaned_lines:
             raise GeneratorServiceError("The generator service returned no usable text.")
@@ -1409,296 +1327,35 @@ class AIChat(commands.Cog):
                 raw, strip_mentions=strip_mentions, strip_links=filter_links
             )
             candidate = self._clean(" ".join(cleaned.split()).strip()).replace("\n", " ").strip()
-            if candidate and not self._needs_reply_retry(candidate, []):
+            if (
+                candidate
+                and self._is_child_safe(candidate)
+                and not self._needs_reply_retry(candidate, [])
+            ):
                 return candidate
         return None
 
-    async def _learned_voice(
-        self,
-        guild_id: int,
-        channel_id: int,
-        cfg: dict[str, Any],
-        user_content: str,
-        *,
-        limit: int = REAL_CHAT_SAMPLE_LIMIT,
-    ) -> tuple[list[str], list[str]]:
-        """Mine opted-in real chat for style examples and recurring phrases.
-
-        Only the same per-guild, per-channel corpus the generator learns from
-        is read. Names/mentions/links are stripped and toxic lines are skipped
-        before anything is shown to the semantic model as a voice example.
-        """
-        try:
-            rows = await self.bot.db.list_ai_corpus(  # type: ignore[attr-defined]
-                guild_id, int(channel_id), limit=400
-            )
-        except Exception:  # noqa: BLE001 - voice learning must never break replies
-            return [], []
-        strip_links = bool(cfg.get("strip_links", True))
-        strip_mentions = bool(cfg.get("strip_mentions", True))
-        pool: list[str] = []
-        seen: set[str] = set()
-        for row in rows:
-            try:
-                raw = str(row["content"] or "")
-            except (KeyError, IndexError, TypeError):
-                continue
-            if not raw.strip():
-                continue
-            raw = re.sub(r"@someone\b", " ", raw, flags=re.IGNORECASE)
-            cleaned = sanitize_generated(
-                raw, strip_mentions=strip_mentions, strip_links=strip_links
-            )
-            cleaned = " ".join(cleaned.split()).strip()
-            if not 12 <= len(cleaned) <= 220:
-                continue
-            words = re.findall(r"[a-z0-9']+", cleaned.lower())
-            if len(words) < 3 or len(set(words)) < 2:
-                continue
-            if SAMPLE_BLOCKLIST_RE.search(cleaned):
-                continue
-            key = cleaned.lower()
-            if key in seen:
-                continue
-            seen.add(key)
-            pool.append(cleaned)
-            if len(pool) >= 240:
-                break
-        if not pool:
-            return [], []
-        query_words = {
-            word
-            for word in re.findall(r"[a-z0-9']+", (user_content or "").lower())
-            if len(word) >= 3 and word not in SAMPLE_STOPWORDS
-        }
-        scored: list[tuple[float, str]] = []
-        total = max(1, len(pool))
-        for index, line in enumerate(pool):
-            line_words = set(re.findall(r"[a-z0-9']+", line.lower()))
-            overlap = len(line_words & query_words)
-            recency = 1.0 - (index / total)
-            jitter = self._rng.random() * 0.35
-            scored.append((overlap * 3.0 + recency * 1.4 + jitter, line))
-        scored.sort(key=lambda item: item[0], reverse=True)
-        samples: list[str] = []
-        used_chars = 0
-        for _, line in scored:
-            snippet = line[:200]
-            if snippet in samples:
-                continue
-            if samples and used_chars + len(snippet) > REAL_CHAT_PROMPT_CHAR_CAP:
-                break
-            samples.append(snippet)
-            used_chars += len(snippet)
-            if len(samples) >= limit:
-                break
-        phrase_counts: Counter[str] = Counter()
-        for line in pool:
-            tokens = re.findall(r"[a-z0-9']+", line.lower())
-            for size in (2, 3):
-                for start in range(0, max(0, len(tokens) - size + 1)):
-                    gram = tokens[start : start + size]
-                    if any(len(tok) < 2 or tok in SAMPLE_STOPWORDS for tok in gram):
-                        continue
-                    phrase = " ".join(gram)
-                    if SAMPLE_BLOCKLIST_RE.search(phrase):
-                        continue
-                    phrase_counts[phrase] += 1
-        phrases = [phrase for phrase, count in phrase_counts.most_common(30) if count >= 2][:8]
-        return samples, phrases
-
-    async def _genai_flavor_lines(
-        self,
-        guild_id: int,
-        channel_id: int,
-        cfg: dict[str, Any],
-        *,
-        count: int = 5,
-    ) -> list[str]:
-        """Random learned GenAi lines used as chaotic flavor for a semantic reply."""
-        if not self.generator.configured:
-            return []
-        try:
-            rows = await self.bot.db.list_ai_corpus(  # type: ignore[attr-defined]
-                guild_id, int(channel_id), limit=4000
-            )
-        except Exception:  # noqa: BLE001
-            return []
-        texts = [str(row["content"]) for row in rows if str(row["content"] or "").strip()]
-        if not texts:
-            return []
-        filter_links = bool(cfg.get("strip_links", True))
-        strip_mentions = bool(cfg.get("strip_mentions", True))
-        batch: list[str] = []
-        try:
-            write_keeper_file(int(channel_id), texts)
-            batch = await self.generator.generate(
-                int(channel_id),
-                max_symbols=max(80, min(600, int(cfg.get("max_tokens") or 220))),
-                count=max(1, min(5, int(count))),
-                key_size=1,
-                filter_links=filter_links,
-            )
-        except Exception as exc:  # noqa: BLE001 - service down: local Markov still gives flavor
-            log.debug("Generator flavor samples unavailable in %s: %s", channel_id, exc)
-        if not batch:
-            try:
-                batch = [generate_message(texts, self._rng) for _ in range(max(1, count))]
-            except GenerationError:
-                batch = []
-        lines: list[str] = []
-        seen: set[str] = set()
-        for raw in batch:
-            cleaned = sanitize_generated(
-                raw, strip_mentions=strip_mentions, strip_links=filter_links
-            )
-            cleaned = self._clean(" ".join(cleaned.split()).strip())
-            if not cleaned or cleaned in seen or self._needs_reply_retry(cleaned, []):
-                continue
-            seen.add(cleaned)
-            lines.append(cleaned)
-        return lines
-
-    def _semantic_flavor_prompt(self, samples: list[str], user_content: str = "") -> str:
-        mood = self._rng.choice(GENAI_FLAVOR_MOODS)
-        if self._wants_elaboration(user_content):
-            length_note = (
-                "Length: this message needs a developed answer. Write three to five sentences " 
-                "that build a real strange thought, give at least two connected ideas about what "
-                "they said, and then land on a vague but satisfying point. Elaborate enough to be "
-                "useful while staying foggy."
-            )
-        else:
-            length_note = (
-                "Length: keep this one short. Write one or two compact sentences with a single "
-                "strange image and a vague nod to what they said. No preamble, no essay, no "
-                "extra tangents."
-            )
-        parts = [
-            "",
-            "",
-            "## Genai comprehension layer",
-            f"Random genai mood for this reply: {mood}.",
-            (
-                "Your voice comes from a Genai Markov brain: chaotic, weird and unpredictable in "
-                "wording. Push that to maximum eccentricity: dreamlike, sideways, nearly "
-                "incomprehensible word-art. Answer like a prophecy that only accidentally fits "
-                "the question. Never name the topic plainly; always include at least one strange "
-                "tangent, invented ritual or unrelated image. But first actually comprehend what "
-                "the member said or asked, and leave a faint recognizable thread back to it so "
-                "they can vaguely tell you answered them. Comprehension should survive the fog; "
-                "clean direct answers should not."
-            ),
-            length_note,
-        ]
-        if samples:
-            parts.append(
-                "Random lines your Genai brain just produced from this channel's learned corpus "
-                "(flavor only, not facts):"
-            )
-            parts.extend(f"- {line}" for line in samples)
-            parts.append(
-                "Warp their rhythm, strange phrasing and sudden tangents aggressively into your "
-                "own reply, but never let a sample erase the real answer entirely. Don't copy "
-                "one unless it truly answers them."
-            )
-        parts.extend(
-            [
-                "- If they asked a question, answer it obliquely, from a strange angle, like the answer arrived in a fever dream through three damp walls.",
-                "- If they made a statement, joke or complaint, respond to their actual point through the weirdness.",
-                "- Do not explain your reasoning, summarize, or offer a tidy answer; make the member squint slightly to see that you answered.",
-                "- Don't give a generic reaction or a clean, tidy answer when a crooked, half-lit one will do.",
-                "- Follow the length guidance above, stay lowercase, and output only the reply.",
-            ]
-        )
-        return "\n".join(parts)
-
-    async def _semantic_reply(
+    async def _generate_chat_reply(
         self,
         guild: discord.Guild,
         channel: Any,
         cfg: dict[str, Any],
-        messages: list[dict[str, str]],
         *,
+        ambient: bool,
         history: list[dict[str, str]],
-        max_tokens: int,
     ) -> str | None:
-        """Comprehend the message with the AI model, flavored by random GenAi lines.
-
-        Returns None when the provider is disabled, cooling down or fails so the
-        caller can use the pure GenAi generator voice instead.
-        """
+        """Get a reply line from the GenAi generator service."""
         if not self.generator.configured:
             return None
-        if not self.client.configured or not self._provider_ready():
-            return None
-        samples = await self._genai_flavor_lines(guild.id, int(channel.id), cfg)
-        if samples:
-            samples = self._rng.sample(samples, min(len(samples), GENAI_FLAVOR_SAMPLE_LIMIT))
-        latest_user = str(messages[-1].get("content") or "") if len(messages) > 1 else ""
-        base_system = str(messages[0].get("content") or "") if messages else ""
-        flavor_prompt = self._semantic_flavor_prompt(samples, latest_user)
-        request_messages = [
-            {"role": "system", "content": base_system + flavor_prompt},
-            *messages[1:],
-        ]
-        model = str(cfg.get("model") or "gpt-4o-mini")
-        temperature = float(cfg.get("temperature") or 0.85)
-        # Reasoning-heavy providers can spend a small budget without emitting
-        # content, which used to surface as empty 200s and canned fallbacks.
-        budget = max(200, min(500, int(max_tokens or 220)))
-        for attempt in range(2):
-            try:
-                raw = await self.client.complete(
-                    request_messages,
-                    model=model,
-                    temperature=temperature,
-                    max_tokens=budget,
+        typing = getattr(channel, "typing", None)
+        if callable(typing) and cfg.get("typing_indicator", True):
+            async with typing():
+                return await self._generator_reply(
+                    guild, channel, cfg, ambient=ambient, history=history
                 )
-            except AIError as exc:
-                detail = str(exc).lower()
-                if "empty reply" not in detail:
-                    self._mark_provider_down(exc)
-                log.warning(
-                    "Semantic GenAi reply failed in %s: %s; using local fallback voice",
-                    getattr(channel, "id", "?"),
-                    exc,
-                )
-                if self._provider_failure_is_outage(exc):
-                    return None
-                if attempt == 0 and "empty reply" in detail:
-                    budget = 500
-                    request_messages = [
-                        {
-                            "role": "system",
-                            "content": (
-                                base_system
-                                + flavor_prompt
-                                + "\n\nThe previous attempt returned nothing. Follow the length "
-                                "guidance above, write complete lowercase sentences with no preamble."
-                            ),
-                        },
-                        *messages[1:],
-                    ]
-                continue
-            candidate = self._clean(raw).replace("\n", " ").strip()
-            if candidate and not self._needs_reply_retry(candidate, history):
-                return candidate
-            if attempt == 0:
-                budget = 500
-                request_messages = [
-                    *request_messages,
-                    {"role": "assistant", "content": candidate or "(empty)"},
-                    {
-                        "role": "user",
-                        "content": (
-                            "(that draft was empty, too short, repetitive or a stray token. Answer "
-                            "what the member actually said in complete lowercase sentences, follow "
-                            "the length guidance, keep the genai flavor, and never reply with one word.)"
-                        ),
-                    },
-                ]
-        return None
+        return await self._generator_reply(
+            guild, channel, cfg, ambient=ambient, history=history
+        )
 
     async def _generator_reply(
         self,
@@ -1714,11 +1371,11 @@ class AIChat(commands.Cog):
                 raw = await self._service_generate(guild.id, int(channel.id), cfg, mode="message")
             except GeneratorServiceError as exc:
                 log.info("Generator service reply failed in %s: %s", channel.id, exc)
-                if "unusable" in str(exc).lower():
+                if "usable" in str(exc).lower():
                     continue
                 break
             candidate = self._clean(raw).replace("\n", " ").strip()
-            if not candidate:
+            if not candidate or not self._is_child_safe(candidate):
                 continue
             if ambient:
                 if not self._is_skip(candidate):
@@ -1730,7 +1387,7 @@ class AIChat(commands.Cog):
             # Keep the GenAi voice primary via the built-in Markov fallback
             # instead of dropping straight to a canned "backup" reply.
             fallback = await self._local_learned_line(guild.id, int(channel.id), cfg)
-            if fallback:
+            if fallback and self._is_child_safe(fallback):
                 return fallback
         return None
 
@@ -1852,7 +1509,7 @@ class AIChat(commands.Cog):
 
         raw = (message.content or "").strip()
         mentioned = self._mentions_bot(message)
-        is_reply, reply_text = await self._reply_to_bot(message)
+        is_reply, _reply_text = await self._reply_to_bot(message)
         direct = mentioned or is_reply
         if not raw and not direct:
             return
@@ -1885,7 +1542,6 @@ class AIChat(commands.Cog):
                 cfg,
                 history,
                 ambient=False,
-                reply_to=reply_text if is_reply else None,
                 author_line=author_line,
                 user_content=content,
             )
@@ -1893,12 +1549,8 @@ class AIChat(commands.Cog):
 
         if cfg.get("respond_mode") != "channel":
             return
-        # Ambient chatting needs a working brain. Don't announce missing keys.
-        if self.generator.configured:
-            brain_ready = True
-        else:
-            brain_ready = self.client.configured and self._provider_ready()
-        if not brain_ready:
+        # Ambient chatting needs the GenAi generator service.
+        if not self.generator.configured:
             return
         decision = self.tracker.decide_ambient(
             guild.id,
@@ -1913,7 +1565,6 @@ class AIChat(commands.Cog):
             cfg,
             history,
             ambient=True,
-            decision=decision,
             author_line=author_line,
             user_content=content,
         )
@@ -1926,8 +1577,6 @@ class AIChat(commands.Cog):
         history: list[dict[str, str]],
         *,
         ambient: bool,
-        decision: ChatDecision | None = None,
-        reply_to: str | None = None,
         author_line: str | None = None,
         user_content: str | None = None,
     ) -> None:
@@ -1937,141 +1586,18 @@ class AIChat(commands.Cog):
         if author_line is None:
             author_line = history[-1]["content"] if history else f"{message.author.display_name}: {content}"
 
-        style = self._style_payload(
-            guild.id, message.channel.id, cfg, ambient=ambient, decision=decision
+        reply = await self._generate_chat_reply(
+            guild, message.channel, cfg, ambient=ambient, history=history
         )
-        voice_samples: list[str] = []
-        learned_phrases: list[str] = []
-        if not ambient or not self.generator.configured:
-            voice_samples, learned_phrases = await self._learned_voice(
-                guild.id, message.channel.id, cfg, content
+        if reply is None:
+            if ambient:
+                self.tracker.note_bot_message(guild.id, message.channel.id, ambient=True)
+                return
+            reply = await self._original_fallback(
+                guild.id, message.channel.id, cfg, history, content
             )
-        messages = [
-            {
-                "role": "system",
-                "content": build_system_prompt(
-                    cfg,
-                    guild_name=guild.name,
-                    author_name=message.author.display_name,
-                    memories=await self._memories_for(guild, message.author.id, cfg),
-                    tone=detect_tone(content),
-                    style=style,
-                    reply_to=reply_to,
-                    voice_samples=voice_samples,
-                    learned_phrases=learned_phrases,
-                ),
-            },
-            *self._prompt_history(history),
-        ]
-        model = str(cfg.get("model") or "gpt-4o-mini")
-        temperature = float(cfg.get("temperature") or 0.85)
-        max_tokens = self._length_budget(
-            reply_token_budget(style["target_chars"], int(cfg.get("max_tokens") or 220)),
-            cfg,
-            content,
-        )
-
-        async def call_model(conversation: list[dict[str, str]]) -> str:
-            if cfg.get("typing_indicator", True):
-                async with message.channel.typing():
-                    return await self.client.complete(
-                        conversation, model=model, temperature=temperature, max_tokens=max_tokens
-                    )
-            return await self.client.complete(
-                conversation, model=model, temperature=temperature, max_tokens=max_tokens
-            )
-
-        reply: str | None = None
-        request_messages = messages
-        last_error: AIError | None = None
-        saw_degenerate = False
-        if self.generator.configured:
-            # Direct messages get AI comprehension while random GenAi lines
-            # flavor the voice. Ambient chat stays pure GenAi randomness.
-            if not ambient:
-                reply = await self._semantic_reply(
-                    guild,
-                    message.channel,
-                    cfg,
-                    messages,
-                    history=history,
-                    max_tokens=max_tokens,
-                )
-                if reply is None:
-                    # When the model is unavailable (out of tokens, rate limited,
-                    # or unreachable), stay coherent and in character instead of
-                    # answering a direct question with random Markov text.
-                    reply = await self._original_fallback(
-                        guild.id, message.channel.id, cfg, history, content
-                    )
-            else:
-                reply = await self._generator_reply(
-                    guild, message.channel, cfg, ambient=ambient, history=history
-                )
-                if reply is None:
-                    self.tracker.note_bot_message(guild.id, message.channel.id, ambient=True)
-                    return
-        else:
-            if not self._provider_ready():
-                last_error = AIError(
-                    self._provider_down_reason or "The AI provider is temporarily unavailable."
-                )
-            else:
-                for attempt in range(2):
-                    try:
-                        raw_reply = await call_model(request_messages)
-                    except AIError as exc:
-                        last_error = exc
-                        self._mark_provider_down(exc)
-                        log.warning(
-                            "AI reply failed in %s (attempt %s/2): %s; using local fallback",
-                            message.channel.id,
-                            attempt + 1,
-                            exc,
-                        )
-                        if ambient or attempt == 1 or self._provider_failure_is_outage(exc):
-                            break
-                        continue
-                    last_error = None
-                    candidate = self._clean(raw_reply)
-                    if ambient and (not candidate or self._is_skip(candidate)):
-                        reply = None
-                        break
-                    if not self._needs_reply_retry(candidate, history):
-                        reply = candidate
-                        break
-                    saw_degenerate = True
-                    if attempt == 1:
-                        reply = None
-                        break
-                    request_messages = [
-                        *messages,
-                        {"role": "assistant", "content": candidate or "(empty)"},
-                        {
-                            "role": "user",
-                            "content": (
-                                "(that draft was empty, too short, repetitive or didn't answer them. "
-                                "Write a complete natural reply of at least one full sentence. "
-                                "If you are confused or unsure what they meant, ask one short clarifying question.)"
-                            ),
-                        },
-                    ]
-
-            if reply is None:
-                if ambient:
-                    if last_error is None:
-                        # Count the skipped attempt so the bot doesn't hover over the same chat.
-                        self.tracker.note_bot_message(guild.id, message.channel.id, ambient=True)
-                    return
-                if saw_degenerate or last_error is None:
-                    # Keep the conversation alive in character instead of going silent.
-                    reply = CLARIFY_FALLBACK
-                else:
-                    # The provider is out of credits or otherwise unavailable. Stay
-                    # in the channel with a local reply instead of going silent.
-                    reply = await self._original_fallback(
-                        guild.id, message.channel.id, cfg, history, content
-                    )
+        if not self._is_child_safe(reply):
+            reply = SAFE_LAST_RESORT
 
         history.append({"role": "assistant", "content": reply})
         self._trim_history(history, cfg)
@@ -2290,18 +1816,10 @@ class AIChat(commands.Cog):
         if not cfg.get("enabled"):
             return "ai chat is paused right now. turn it on in the dashboard."
         mode = "auto-chat" if cfg.get("respond_mode") == "channel" else "mentions only"
-        provider = provider_config()
-        model = cfg.get("model") or "gpt-4o-mini"
         if self.generator.configured:
             brain = f"GenAi generator service ({self.generator.base_url})"
-            if self.client.configured and self._provider_ready():
-                brain += f" + {provider.label} comprehension"
-        elif not provider.configured:
-            brain = "not connected — set AI_API_KEY"
-        elif self._provider_ready():
-            brain = f"{provider.label} · {model}"
         else:
-            brain = f"{provider.label} · {model} (backup mode)"
+            brain = "local fallback voice (GenAi generator service unavailable)"
         locks = await self.bot.db.list_ai_channel_locks(guild.id)  # type: ignore[attr-defined]
         if locks:
             names = []
@@ -2352,92 +1870,15 @@ class AIChat(commands.Cog):
         author_line = f"{ctx.author.display_name}: {question}"
         history.append({"role": "user", "content": author_line})
         self._trim_history(history, cfg)
-        style = self._style_payload(guild.id, ctx.channel.id, cfg, ambient=False)
-        messages = [
-            {
-                "role": "system",
-                "content": build_system_prompt(
-                    cfg,
-                    guild_name=guild.name,
-                    author_name=ctx.author.display_name,
-                    memories=await self._memories_for(guild, ctx.author.id, cfg),
-                    tone=detect_tone(question),
-                    style=style,
-                ),
-            },
-            *self._prompt_history(history),
-        ]
-        model = str(cfg.get("model") or "gpt-4o-mini")
-        temperature = float(cfg.get("temperature") or 0.85)
-        max_tokens = self._length_budget(
-            reply_token_budget(style["target_chars"], int(cfg.get("max_tokens") or 220)),
-            cfg,
-            question,
+        reply = await self._generate_chat_reply(
+            guild, ctx.channel, cfg, ambient=False, history=history
         )
-        reply: str | None = None
-        request_messages = messages
-        last_error: AIError | None = None
-        saw_degenerate = False
-        if self.generator.configured:
-            reply = await self._semantic_reply(
-                guild,
-                ctx.channel,
-                cfg,
-                messages,
-                history=history,
-                max_tokens=max_tokens,
+        if reply is None:
+            reply = await self._original_fallback(
+                guild.id, ctx.channel.id, cfg, history, question
             )
-            if reply is None:
-                reply = await self._original_fallback(
-                    guild.id, ctx.channel.id, cfg, history, question
-                )
-        else:
-            if not self._provider_ready():
-                last_error = AIError(
-                    self._provider_down_reason or "The AI provider is temporarily unavailable."
-                )
-            else:
-                for attempt in range(2):
-                    try:
-                        raw = await self.client.complete(
-                            request_messages, model=model, temperature=temperature, max_tokens=max_tokens
-                        )
-                    except AIError as exc:
-                        last_error = exc
-                        self._mark_provider_down(exc)
-                        log.warning("AI /ask failed: %s; using local fallback", exc)
-                        if attempt == 0 and not self._provider_failure_is_outage(exc):
-                            continue
-                        break
-                    last_error = None
-                    candidate = self._clean(raw)
-                    if not self._needs_reply_retry(candidate, history):
-                        reply = candidate
-                        break
-                    saw_degenerate = True
-                    if attempt == 0:
-                        request_messages = [
-                            *messages,
-                            {"role": "assistant", "content": candidate or "(empty)"},
-                            {
-                                "role": "user",
-                                "content": (
-                                    "(that draft was empty, too short, repetitive or didn't answer them. "
-                                    "Write a complete natural reply of at least one full sentence. "
-                                    "If you are confused or unsure what they meant, ask one short clarifying question.)"
-                                ),
-                            },
-                        ]
-                        continue
-                    break
-
-            if reply is None:
-                if saw_degenerate or last_error is None:
-                    reply = CLARIFY_FALLBACK
-                else:
-                    reply = await self._original_fallback(
-                        guild.id, ctx.channel.id, cfg, history, question
-                    )
+        if not self._is_child_safe(reply):
+            reply = SAFE_LAST_RESORT
         history.append({"role": "assistant", "content": reply})
         self._trim_history(history, cfg)
         await ctx.send(reply, allowed_mentions=discord.AllowedMentions.none())
@@ -2631,11 +2072,14 @@ class AIChat(commands.Cog):
                 raw = await self._service_generate(guild.id, channel.id, cfg, mode="message")
             except GeneratorServiceError as exc:
                 return False, str(exc)
-            if not self._needs_reply_retry(self._clean(raw), []):
+            if (
+                self._is_child_safe(self._clean(raw))
+                and not self._needs_reply_retry(self._clean(raw), [])
+            ):
                 reply = self._clean(raw)
             else:
                 local = await self._local_learned_line(guild.id, int(channel.id), cfg)
-                if not local:
+                if not local or not self._is_child_safe(local):
                     return False, "The generator service returned no usable text."
                 reply = local
             sent = await safe_send(
@@ -2670,7 +2114,10 @@ class AIChat(commands.Cog):
                     {"role": "system", "content": system},
                     {
                         "role": "user",
-                        "content": "say something in character to test the channel. one or two sentences, lowercase. don't mention testing.",
+                        "content": (
+                            "say something in character to test the channel. one or two sentences, "
+                            "lowercase. don't mention testing. never mention children, minors or related terms."
+                        ),
                     },
                 ],
                 model=str(cfg.get("model") or "gpt-4o-mini"),
@@ -2683,7 +2130,7 @@ class AIChat(commands.Cog):
 
         sent = await safe_send(
             channel,
-            content=self._clean(reply),
+            content=self._clean(reply) if self._is_child_safe(reply) else SAFE_LAST_RESORT,
             allowed_mentions=discord.AllowedMentions.none(),
         )
         if sent is None:
