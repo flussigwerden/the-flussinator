@@ -756,6 +756,107 @@ def test_child_safety_matcher_blocks_child_and_minor_terms() -> None:
         assert AIChat._is_child_safe(text) is True, text
 
 
+def test_child_safety_matcher_blocks_child_related_slang_and_obfuscation() -> None:
+    for text in (
+        "cp in the archive",
+        "send the 'p link",
+        "send the ’p link",
+        "a 'oli in the fog",
+        "the loli archive",
+        "lolis in the fog",
+        "lolita weather again",
+        "lolicon in the static",
+        "l0li in the fog",
+        "l0l1ta weather",
+        "l-o-l-i in the fog",
+        "l.o.l.i.t.a weather",
+        "l\u200boli in the fog",
+        "shota in the static",
+        "sh0ta weather",
+        "shotacon in the fog",
+        "c.p. weather",
+        "c p weather",
+        "cheese pizza weather",
+        "kiddie stuff",
+        "childporn in the wire",
+    ):
+        assert AIChat._is_child_safe(text) is False, text
+    for text in (
+        "the swamp sings about pizza",
+        "cheese is a rumor",
+        "the lollipop is loud",
+        "the copy is damp",
+        "a cat named p",
+        "lol the fog is loud",
+        "the capital of the swamp",
+    ):
+        assert AIChat._is_child_safe(text) is True, text
+
+
+def test_generator_child_slang_output_is_retried_and_never_posted(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
+    monkeypatch.setattr(
+        "bot.cogs.ai_chat.generate_message",
+        lambda texts, rng: "the swamp remembers a blue hallway",
+    )
+    channel = _Channel()
+    message = _human_message(channel, "<@999> are you there?", mentions=[_mention()])
+    cog, client = _make_cog()
+    fake = _SequenceGenerator(
+        [
+            ["cp weather over the swamp"],
+            ["a 'oli in the fog"],
+        ]
+    )
+    cog.generator = fake  # type: ignore[assignment]
+    cog.bot.db.corpus_rows = [
+        {"content": "the swamp remembers a blue hallway", "author_name": "Mika"},
+        {"content": "the update feels like a haunted patch note", "author_name": "Mika"},
+        {"content": "the static sings about pizza", "author_name": "Mika"},
+    ]
+
+    asyncio.run(AIChat.on_message(cog, message))
+
+    assert client.calls == []
+    assert len(fake.calls) == 2
+    assert len(channel.sent) == 1
+    content = channel.sent[0]["content"]
+    assert AIChat._is_child_safe(content)
+    assert "cp" not in content.lower()
+    assert "'oli" not in content.lower()
+    assert content == "the swamp remembers a blue hallway."
+
+
+def test_service_generate_filters_slang_child_lines_from_batch(
+    tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
+    cog, _ = _make_cog()
+    fake = _FakeGenerator(
+        [
+            "lolita weather over the swamp",
+            "send the 'p link",
+            "the server is lagging again but honestly same",
+        ]
+    )
+    cog.generator = fake  # type: ignore[assignment]
+
+    text = asyncio.run(
+        cog._service_generate(
+            GUILD_ID,
+            CHANNEL_ID,
+            cog.cfg,
+            mode="message",
+            texts=["safe sample about pizza", "another safe sample about weather"],
+        )
+    )
+
+    assert text == "the server is lagging again but honestly same"
+    assert AIChat._is_child_safe(text)
+
+
 def test_generator_child_output_is_retried_then_answered_safely(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("GENAI_GENERATOR_KEEPER_PATH", str(tmp_path))
     channel = _Channel()

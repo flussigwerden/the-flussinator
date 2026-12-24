@@ -768,7 +768,7 @@ export const MODULES = {
           {
             key: "auto_generate_backend",
             label: "Generator",
-            desc: "The self-hosted GenAi generator service supplies the default voice and learned messages. Direct mentions, replies, /ask, ambient chat and learned posts all come from the GenAi service and the channel's learned corpus. Falls back to local Markov when the service is unreachable. Child-safety filtering blocks any child or minor-related output.",
+            desc: "The self-hosted GenAi generator service supplies the default voice and learned messages. Direct mentions, replies, /ask, ambient chat and learned posts all come from the GenAi service and the channel's learned corpus. Falls back to local Markov when the service is unreachable. Child-safety filtering blocks any child or minor-related output, including slang, euphemisms and obfuscated variants.",
             type: "select",
             half: true,
             options: [

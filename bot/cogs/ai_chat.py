@@ -12,6 +12,7 @@ import logging
 import random
 import re
 import time
+import unicodedata
 from collections import defaultdict, deque
 from typing import Any
 
@@ -225,16 +226,24 @@ SAMPLE_BLOCKLIST_RE = re.compile(
 )
 # Hard child-safety filter. Nothing generated or posted by THE FLUSSINATOR may
 # mention children, minors or related terms at all - not even in metaphors,
-# jokes, invented examples or learned Markov output.
+# jokes, invented examples or learned Markov output. Covers plain words,
+# sexualized slang and euphemisms (cp, 'p, loli, 'oli, lolita, lolicon, shota,
+# shotacon, cheese pizza, etc.) plus apostrophe, dotted and leetspeak variants.
 CHILD_SAFETY_RE = re.compile(
-    r"\b(?:child(?:ren|s|hood|ish|like)?|kid|kids|kiddo|kiddos|"
+    r"(?<![a-z0-9])(?:child(?:ren|s|hood|ish|like|porn\w*)?|"
+    r"kid|kids|kiddie|kiddies|kiddo|kiddos|"
     r"toddler|toddlers|infant|infants|baby|babies|newborn|newborns|"
     r"fetus|fetuses|minor|minors|underage|under-aged|preteen|preteens|"
     r"tween|tweens|teen|teens|teenage|teenager|teenagers|"
     r"schoolkid|schoolkids|schoolboy|schoolboys|schoolgirl|schoolgirls|"
     r"boy|boys|girl|girls|son|sons|daughter|daughters|"
-    r"loli|lolis|shota|shotacon|pedo|pedos|pedophile|pedophiles|pedophilia|"
-    r"ageplay|age-play|jailbait|csam|csa)\b",
+    r"[l1][o0][l1][i1](?:s|[\s._-]?ta(?:s)?|[\s._-]?con(?:s)?)?|"
+    r"['’`´][o0][l1][i1]|"
+    r"sh[o0]ta(?:s|[\s._-]?con(?:s)?)?|"
+    r"c[\s._-]*p|['’`´]p|"
+    r"cheese[\s._-]*pizza|"
+    r"pedo|pedo(?:phile|philes|philia)|"
+    r"ageplay|age-play|jailbait|csam|csa)(?![a-z0-9])",
     re.IGNORECASE,
 )
 # Used only if every other candidate unexpectedly trips the child-safety filter.
@@ -929,8 +938,19 @@ class AIChat(commands.Cog):
 
     @staticmethod
     def _is_child_safe(text: str) -> bool:
-        """True only when text mentions no child/minor-related terms at all."""
-        return not CHILD_SAFETY_RE.search(text or "")
+        """True only when text mentions no child/minor-related terms or slang."""
+        raw = unicodedata.normalize("NFKC", text or "")
+        raw = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", raw)
+        if CHILD_SAFETY_RE.search(raw):
+            return False
+        # Catch dotted/hyphenated obfuscation such as c.p., l.o.l.i, l-o-l-i.
+        squashed = re.sub(
+            r"(?<=[a-z0-9])[.\-_*]+(?=[a-z0-9])",
+            "",
+            raw,
+            flags=re.IGNORECASE,
+        )
+        return not CHILD_SAFETY_RE.search(squashed)
 
     @classmethod
     def _needs_reply_retry(cls, text: str, history: list[dict[str, str]]) -> bool:
@@ -1190,7 +1210,7 @@ class AIChat(commands.Cog):
             counts.items(), key=lambda item: item[1], reverse=True
         ):
             cleaned = re.sub(r"[@`*_~|<>#:\[\]()]", "", raw_name).strip()[:32]
-            if cleaned and cleaned not in names and not CHILD_SAFETY_RE.search(cleaned):
+            if cleaned and cleaned not in names and self._is_child_safe(cleaned):
                 names.append(cleaned)
             if len(names) == 2:
                 break

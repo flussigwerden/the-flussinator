@@ -226,7 +226,9 @@ the model field is only needed for optional AI polish or memory extraction.
   piling on someone in distress, no storing whole transcripts or sensitive data.
   A hard child-safety filter also rejects any generated or learned reply, omen,
   ambient message, auto-post or test reply that mentions children, minors or
-  related terms, then retries, then falls back to a safe local line.
+  related terms, including slang and euphemisms such as `cp`, `'p`, `loli`,
+  `'oli`, `lolita`, `lolicon`, `shota`, `shotacon` and obfuscated variants,
+  then retries, then falls back to a safe local line.
 
 #### GenAI-inspired learned reading and auto-generation
 
